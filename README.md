@@ -1,140 +1,205 @@
-# Taaghche Downloader
+# دانلود کتاب از طاقچه روی کیندل — پلاگین طاقچه برای KOReader
 
-A [KOReader](https://github.com/koreader/koreader) plugin: search, browse and
-download from [Taaghche](https://taaghche.com) — طاقچه, the Persian ebook store —
-without leaving the reader.
+یک پلاگین برای [KOReader](https://github.com/koreader/koreader) که **دانلود کتاب
+از طاقچه** را داخل خود کتاب‌خوان انجام می‌دهد: جستجو، دسته‌ها، کتاب‌های من،
+صفحه‌ی کتاب و هر سه راهی که خود اپ طاقچه می‌دهد — و جلدی که در پایان کار **داخل
+خود فایل epub** نوشته می‌شود.
 
-Each reader signs in with **their own** Taaghche account. Nothing is baked in.
+هر کسی با **حساب طاقچه‌ی خودش** وارد می‌شود. هیچ اکانتی تو پلاگین نیست.
 
-## What it does
+| | |
+|---|---|
+| ![جستجوی فارسی در طاقچه روی کیندل](screenshots/01-search.png) | ![نتایج جستجوی طاقچه در KOReader](screenshots/02-results.png) |
+| ![صفحه‌ی کتاب طاقچه و سه راه دریافت](screenshots/03-book.png) | ![دسته‌های طاقچه در کیندل](screenshots/04-browse.png) |
 
-- **Search** — `GET /v3/search`, one request per page, sorted by the store's own
-  order (relevant · best-selling · shortest · cheapest · newest · popular).
-- **Browse** — the four pages the store leads with: new releases, electronic
-  books, *بی‌نهایت* picks, free books. Any other filter is one object away.
-- **My library** — the store's four tabs: electronic, audio, bookmarked,
-  *بی‌نهایت*.
-- **A book screen** — cover, author, price, metadata, ISBN, description. Tap the
-  author to search for them, the ISBN to copy it, the cover to see it full screen.
-- **Three ways to take a book**, which are the three the app itself offers:
+از بالا به بعد: جستجو با کیبورد فارسی · نتایج و صفحه‌بندی · صفحه‌ی کتاب با
+دکمه‌های دریافت · «بی‌نهایت به پیشنهاد سردبیر».
 
-  | button | what it sends |
-  |---|---|
-  | دریافت رایگان از بی‌نهایت | `order/book` type `2` (Borrow) |
-  | خرید دائمی کتاب / صوتی | `order/book` type `1` (FullBook) |
-  | خواندن / شنیدن نمونه‌ی رایگان | `order/book` type `0` (PreviewBook) |
+## امکانات
 
-  Not a guess at the labels: the app's own order request model declares exactly
-  `PreviewBook = 0, FullBook = 1, Borrow = 2`.
-- **The cover goes inside the book.** A Taaghche epub carries **no images at all**
-  — 40 files and not one jpg — so the download ends by rewriting the epub with
-  the cover from `img.taaghche.com`: `cover-image` in the manifest, the EPUB 2
-  metadata, a cover page first in the spine, and a `guide` reference.
-- Covers in the list, fitted and fetched the way [zlibrary.koplugin](https://github.com/zlibrary-io/zlibrary.koplugin)
-  does it, and paged by the menu rather than by a «next page» row.
+### جستجو
 
-## Install
+`GET /v3/search` — یک درخواست برای هر صفحه، با همان ترتیب‌های خود سایت:
+مرتبط‌ترین، پرفروش‌ترین، کوتاه‌ترین، ارزان‌ترین، جدیدترین، محبوب‌ترین. عنوان،
+نویسنده یا موضوع؛ کیبورد فارسی؛ و ترتیب جستجو که زیر منو انتخاب می‌شود.
 
-[**taaghche.koplugin-0.2.0.zip**][release] — unzip it and copy the
-`taaghche.koplugin` folder into KOReader's plugins directory, then restart
-KOReader and find **طاقچه** in the main menu:
+### دسته‌ها
+
+چهار صفحه‌ای که سایت جلو می‌اندازد: **کتاب‌های تازه**، **کتاب‌های
+الکترونیکی**، **بی‌نهایت به پیشنهاد سردبیر** و **کتاب‌های رایگان**. هر فیلتر
+دیگری هم فقط یک آبجکت آن‌طرف‌تر است.
+
+### کتاب‌های من
+
+هر چهار تب سایت، به‌عنوان زیرمنو:
+
+| تب | چه می‌فرستد |
+|---|---|
+| الکترونیکی | `type="text"` |
+| صوتی | `type="audio"` |
+| نشان‌شده‌ها | `bookmarked=true` |
+| اشتراک بی‌نهایت | `borrowed=true` |
+
+`type` **رشته** است و دو تای دیگر پرچم‌اند، نه مقدار `type` — با `type` عددی
+قدیمی endpoint هیچ جوابی نمی‌داد. شناسه‌های هر صفحه با یک `POST /v2/book/list`
+می‌آیند، نه یک درخواست سنگین برای هر کتاب.
+
+### صفحه‌ی کتاب
+
+جلد با گوشه‌ی گرد و سایه، نویسنده، قیمت، ناشر و تاریخ، تعداد صفحه، رتبه و قالب،
+ISBN و توضیحات. لمس‌کردنی‌ها:
+
+- روی **نویسنده** بزنید جستجو می‌شود
+- روی **ISBN** کلیپ‌بورد پر می‌شود
+- روی **جلد** تمام‌صفحه باز می‌شود
+- نسخه‌ی صوتیِ متناظر کتاب، از `correspondingBooks`، دکمه‌ی خودش را می‌گیرد
+
+### سه راه برای بردن کتاب
+
+همان سه‌ای که خود اپلیکیشن می‌دهد:
+
+| دکمه | چه می‌فرستد |
+|---|---|
+| دریافت رایگان از بی‌نهایت | `order/book` با `type` = ۲ (Borrow) |
+| خرید دائمی کتاب / صوتی | `order/book` با `type` = ۱ (FullBook) |
+| خواندن / شنیدن نمونه‌ی رایگان | `order/book` با `type` = ۰ (PreviewBook) |
+
+حدس نیست: مدل درخواست order خود اپلیکیشن دقیقاً همین سه ثابت را دارد —
+`PreviewBook = 0`، `FullBook = 1`، `Borrow = 2`.
+
+### جلد، داخل خود کتاب می‌رود
+
+یک epub طاقچه **هیچ عکسی ندارد** — ۴۰ فایل و یک jpg نیست، `<guide/>` خالی است و
+`<meta name="cover">` هم ندارد. پس دانلود آخرش epub را از نو می‌نویسد و جلد را
+از `img.taaghche.com` داخلش می‌گذارد: `cover-image` در manifest، متادیتای
+EPUB 2، صفحه‌ی جلد در صدر spine، و یک ارجاع `guide`. `mimetype` هم اول و
+**store** نوشته می‌شود، چون هر خواننده‌ای که بعد از آن بیاید باید از همان‌جا
+آرشیو را بخواند.
+
+### همان‌جا که z-library به‌نظر می‌رسد
+
+ردیف‌ها، اندازه‌ها، فونت، ستون جلد و صفحه‌بندی از
+[zlibrary.koplugin](https://github.com/zlibrary-io/zlibrary.koplugin) برگردانده
+شده‌اند: صفحه‌بندی کار منو است، نه یک ردیف «صفحه‌ی بعد» که با کتاب‌ها اسکرول
+شود. خط پررنگ زیر عنوان هم همان است. پوشه‌ی دانلود هم در مرورگر مسیر خود
+KOReader انتخاب می‌شود.
+
+## سؤالات پرتکرار
+
+**کیندل باید جیلبریک باشد؟** پلاگین KOReader می‌خواهد؛ روی کیندل یعنی یک
+دستگاه جیلبریک‌شده.
+
+**جلد را باید دستی گذاشت؟** نه. خود پلاگین آخرِ هر دانلود epub را از نو می‌نویسد
+و جلد را داخلش می‌گذارد. کلید روشن/خاموشش در تنظیمات است.
+
+**کتاب‌های صوتی هم می‌آید؟** تب صوتی کتاب‌های من، و دکمه‌ی خرید صوتی در صفحه‌ی
+کتاب.
+
+**حساب کجا ذخیره می‌شود؟** در `<koreader>/taaghche.koplugin/config.lua` به‌صورت
+متن ساده، عمداً: بدنه‌ی لاگین پسورد را هم به‌شکل هگز SHA-1 می‌خواهد هم به‌شکل
+`plainPassword`، پس یک ذخیره‌ی فقط‌هش‌دار یعنی دوباره تایپ کردن هر بار که سشن
+تمام می‌شود.
+
+**به چه چیزی نیاز دارد؟** KOReader با `ffi/crypto` یا برگشت به Lua خالص — هر دو
+هستند، پس هر بیلدی از چند سال اخیر کار می‌کند.
+
+## یک دانلود چطور پیش می‌رود
+
+```
+POST /mybook/v2/order/book        سشن — باید Android باشد
+  → downloadUrl، filePath، key، و indexData در نوتیفیکیشن status-14
+indexData  →  AES-CBC  →  رکورد ۱۰۸ بایتی  →  AES-CBC  →  کلید ۱۶ بایتی
+GET  downloadUrl                  امضاشده، بدون احراز
+AES-128-ECB + PKCS#7              شکلِ روی سیم
+```
+
+مراحل ۱ تا ۴ در یک **فرزندِ fork شده** اجرا می‌شوند تا UI نقاشی کردنش را ادامه
+بدهد و یک لمس بتوان لغو کند؛ فرزند در فایلی می‌نویسد که والد از قبل اسمش را
+می‌داند، پس پیشرفت با خواندن همان فایل دیده می‌شود، نه با صدا کردن callback ای
+که فرزند به آن دسترسی ندارد.
+
+دو چیز آن باربر هستند و سخت پیدا شدند:
+
+- **سشن باید بگوید `op:"Android"`.** لاگین خود سایت `op:"Site"` می‌سازد که تا
+  ابد `indexData:""` برمی‌گرداند و هر دانلودی با پیغامی شکست می‌خورد که دقیقاً
+  همین را می‌گوید.
+- **`indexData` دو دور AES-CBC است، نه خودِ کلید.** فیلد `key` در پاسخ طوری است
+  که باید همان باشد — بیس۶۴ دیکودش می‌شود به ۱۶ بایت که با یکی از جدول‌های
+  obfuscation بیلد دیکود شود و **شناسه‌ی فایل** را می‌دهد، به‌شکل اعشاری با
+  صفرهای پیشرو.
+
+کریپتوگرافی خالص Lua است — AES، ChaCha20، base64 — با libcrypto به‌عنوان مسیر
+سریع وقتی هست. نه باینری همراه، نه فرضیة JIT.
+
+`book.files[]` در پاسخ مشخصات هر rendition را با حجم **plaintext**ش لیست می‌کند،
+پس تعداد بایت دیکودشده قبل از rename شدن فایل موقت روی هر چیز دیگری چک
+می‌شود. این چک چند بار اختلاف واقعی را گرفته است.
+
+## هارنس‌ها
+
+| | |
+|---|---|
+| `harnesses/lua/` | وکتورهای کریپتو و `test_crypto.lua` که کانینرهای واقعی را دیکود می‌کند |
+| `harnesses/lua/smoke/` | کل پلاگین بدون دستگاه: KOReader جای‌نشین، API واقعی |
+| `harnesses/kindle/` | `deploy.sh`، `probe.sh`، `verify_epub.sh`، `screenshot.sh` |
 
 ```bash
-unzip taaghche.koplugin-0.2.0.zip -d /tmp/
+cd harnesses/lua/smoke
+./run.sh              # چک‌های محلی، بدون شبکه
+./run.sh --network    # دسته‌ها، جستجو، مشخصات، لاگین و یک دانلود کامل
+```
+
+`--network` آخرش یک md5 شناخته‌شده را از طریق تمام زنجیره بازتولید می‌کند —
+order ← indexData ← keystr ← دانلود ← دیکود — که تنها نتیجه‌ای است که می‌گوید
+سمت Lua مو‌به‌مو با طرحِ معکوس‌مهندسی‌شده می‌خواند.
+
+`harnesses/kindle/verify_epub.sh` نصف دیگرش است: روی **خود دستگاه** دانلود
+می‌کند با زنجیره‌ی خود پلاگین، بعد فهرست مرکزی zip بازنویسی‌شده را با دست parse
+می‌کند و هر entry را از CRC32 رد می‌کند. خواندنِ برگشتی آرشیو با libarchive
+نمی‌گوید آرشیو درست ساخته شده؛ یک offset غلط هم خوانده می‌شود.
+
+**۲۵۹ چک** بیرون از دستگاه، **۴۱ تا** روی کیندل.
+
+## نکته‌ها
+
+- `require("json")` در KOReader همان **`common/json.lua`** است، یک دیکودر lpeg —
+  نه dkjson که کنارش است.
+- `ffi/sha2` هاژ را **از قبل هگز** برمی‌گرداند، برای `sha1` و `md5` یکسان.
+  دوباره هگز کردنش هر کاراکتر را دو برابر می‌کند و سرور با ۷۵ بایت «رمز عبور
+  وارد شده صحیح نیست» جواب می‌دهد.
+- فلگ inline به‌شکل `(?i)` در پترن‌های Lua 5.1 LuaJIT وجود ندارد و **بی‌صدا**
+  شکست می‌خورد.
+- یک ردیف `separator = true` ردیفی را علامت می‌زند که خط **زیرش** می‌رود، نه
+  ردیفی که زیر فاصله است.
+- `Menu` دو جا `close_callback` را صدا می‌زند: یک بار وقتی منو واقعاً بسته شد،
+  و یک بار `onMenuSelect` — بعد از **هر** ردیف. پس قلابِ «بسته شد» نیست.
+- اعداد صحیح zip **little-endian**اند، و یک `)` تنها در پترن Lua کلید capture را
+  می‌بندد.
+
+## نصب
+
+[**taaghche.koplugin-0.2.1.zip**][release] را باز کنید و پوشه‌ی `taaghche.koplugin`
+را داخل پوشه‌ی پلاگین‌های KOReader کپی کنید، بعد KOReader را دوباره باز کنید و
+**طاقچه** را در منوی اصلی پیدا کنید:
+
+```bash
+unzip taaghche.koplugin-0.2.1.zip -d /tmp/
 scp -r -P 2222 /tmp/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
 ```
 
-Or take the folder straight out of this repo:
+یا پوشه را مستقیم از خود ریپو بردارید:
 
 ```bash
 scp -r -P 2222 koreader/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
 ```
 
-[release]: https://github.com/hamedafra/taaghche-downloader/releases/latest
+بعدش **طاقچه ← ورود به طاقچه** و یک بار contact و password را بزنید.
 
-Then **طاقچه → ورود به طاقچه** and type your contact and password once. They live
-in `<koreader>/taaghche.koplugin/config.lua` in plaintext on purpose: the login
-body needs the password as a SHA-1 hex *and* as `plainPassword`, so a
-hash-only store would mean re-typing it whenever the session expires.
-
-Requires KOReader with `ffi/crypto` or a pure-Lua fallback — both are there, so
-any build from the last few years works.
-
-## How a download works
-
-```
-POST /mybook/v2/order/book        session — must be an *Android* one
-  → downloadUrl, filePath, key, and indexData in the status-14 notification
-indexData  →  AES-CBC → a 108-byte record  →  AES-CBC → the 16-byte key
-GET  downloadUrl                  pre-signed, no auth
-AES-128-ECB + PKCS#7              the wire form
-```
-
-Steps 1–4 run in a **forked child** so the UI keeps painting and a tap can cancel;
-the child writes to a file whose name the parent already knows, so progress is
-watched by reading that file rather than by driving a callback the child cannot
-reach.
-
-Two things in there are load-bearing and were found the hard way:
-
-- **The session has to say `op:"Android"`.** The site's own login mints
-  `op:"Site"`, which answers `indexData:""` forever and every download fails with
-  a message saying exactly that.
-- **`indexData` is two rounds of AES-CBC**, not the key. The reply's `key` field
-  looks like it should be — it base64-decodes to 16 bytes which, decrypted with
-  one of the build's obfuscation tables, give the *file's id* as a zero-padded
-  decimal.
-
-The crypto is pure Lua — AES, ChaCha20, base64 — with libcrypto as a fast path
-when it is there. No shipped binary, no JIT assumptions.
-
-`book.files[]` from the details endpoint lists every rendition with its
-**plaintext** size, so the decoded byte count is checked before the temp file is
-renamed over anything. That check has caught real mismatches.
-
-## The harnesses
-
-| | |
-|---|---|
-| `harnesses/lua/` | the crypto vectors and `test_crypto.lua`, which decrypts real containers |
-| `harnesses/lua/smoke/` | the whole plugin off the device: KOReader stubbed, the live API real |
-| `harnesses/kindle/` | `deploy.sh` (scp + a per-file md5 manifest), `probe.sh` (the modules under the Kindle's own luajit), `verify_epub.sh`, `screenshot.sh` (the framebuffer out of `/dev/fb0`, cropped to the panel) |
-
-```bash
-cd harnesses/lua/smoke
-./run.sh              # local checks, no network
-./run.sh --network    # browse, search, details, a login, and a whole download
-```
-
-`--network` ends by reproducing a known md5 through the entire chain — order →
-indexData → keystr → fetch → decrypt — which is the one result that says the Lua
-side matches the reverse-engineered scheme byte for byte.
-
-`harnesses/kindle/verify_epub.sh` is the other half of that: it downloads through
-the plugin's own chain **on the device**, then parses the rewritten zip's central
-directory by hand and runs every entry through a CRC32. Reading an archive back
-with libarchive does not say the archive is well formed; a wrong offset still
-reads.
-
-**310 checks** off the device, **41** on the Kindle.
-
-## Notes
-
-- `require("json")` in KOReader is **`common/json.lua`**, an lpeg decoder — not
-  the dkjson sitting next to it.
-- `ffi/sha2` returns the digest **already hex-encoded**, for `sha1` and `md5`
-  alike. Hexing it again doubles every character and the server answers with a
-  75-byte "your password is not correct".
-- `(?i)` inline flags do not exist in LuaJIT's Lua 5.1 patterns and **fail
-  silently**.
-- A `separator = true` row marks the row the line goes **under**, not the one
-  below the gap.
-- Zip integers are little-endian, and a bare `)` in a Lua pattern closes the
-  capture.
-
-## Licence
+## مجوز
 
 MIT.
 
-Taaghche Downloader is not affiliated with طاقچه. It talks to the same endpoints
-the app and the site talk to.
+این پلاگین به طاقچه وابستگی ندارد؛ همان endpointهایی را صدا می‌زند که خود اپ و
+سایت می‌زنند.
+
+[release]: https://github.com/hamedafra/taaghche-downloader/releases/latest
