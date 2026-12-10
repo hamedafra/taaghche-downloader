@@ -561,6 +561,34 @@ do
     ok("an exhausted list does not fetch again", #fetched == 1, #fetched)
 end
 
+section("menu paging: a tap")
+do
+    -- `menu.lua:1375` — `onMenuSelect` runs the row's callback and *then*
+    -- `close_callback`, with the menu still on the stack.  The search results list
+    -- used `close_callback` to reopen the term box when the list was dismissed, so
+    -- every book you tapped pushed the search dialog on top of the book screen.
+    -- Nothing here may put anything on the stack but the book screen itself.
+    local ListScreen = require("_part.listscreen")
+
+    local opened = 0
+    local menu = ListScreen.show(
+        { items = { List.normalize({ id = 1, title = "کتاب" }, "search") } }, {
+            plugin = { onOpenBook = function() opened = opened + 1 end },
+            title = "آزمایش",
+            fetch = function(_, on_page) on_page({ items = {} }) end,
+        })
+    local row = menu.item_table[1]
+    ok("the row is a leaf", row.sub_item_table == nil)
+    ok("the list screen carries no close hook", menu.close_callback == nil,
+       tostring(menu.close_callback))
+
+    local before = #Stubs.shown
+    menu:onMenuSelect(row)
+    ok("the tap opens the book", opened == 1, opened)
+    ok("…and puts nothing else on the stack", #Stubs.shown == before,
+       before .. " -> " .. #Stubs.shown)
+end
+
 section("book details")
 do
     -- zlibrary's dialog, ported, with Taaghche's fields and buttons.  The record

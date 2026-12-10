@@ -383,6 +383,30 @@ function M.install(opts)
     menu_stub.onCloseWidget = function() end
     menu_stub.getPageNumber = function() return 1 end
 
+    -- The tap path, `menu.lua:1364`.  It is here because of what it does *after*
+    -- the row's callback: `onMenuSelect` runs `close_callback` for every leaf
+    -- row, whether or not the menu was closed.  A stub without it cannot show
+    -- that a list screen's hook fires once per book instead of once per close.
+    menu_stub.onMenuChoice = function(self, item)
+        if item.callback then item.callback() end
+        return true
+    end
+    menu_stub.onMenuSelect = function(self, item)
+        if item.sub_item_table == nil then
+            if item.select_enabled == false then return true end
+            if item.select_enabled_func and not item.select_enabled_func() then
+                return true
+            end
+            self:onMenuChoice(item)
+            if self.close_callback then self.close_callback() end
+        else
+            self.item_table.title = self.title
+            table.insert(self.item_table_stack or {}, item.sub_item_table)
+            self:switchItemTable(item.text, item.sub_item_table)
+        end
+        return true
+    end
+
     -- Class fields the plugin reads off TextBoxWidget rather than off an instance.
     local tbw = package.loaded["ui/widget/textboxwidget"]
     tbw.line_height = 1.2
@@ -462,8 +486,16 @@ function M.install(opts)
     -- test that wants it to fire says so.  Running every timer immediately would
     -- also start the progress bar's poll loop, which re-arms itself forever.
     local scheduled = {}
+    -- `show`/`close` keep a stack, so a test can say what an action *put on the
+    -- screen* and not just what it called.
+    local shown = {}
     package.loaded["ui/uimanager"] = {
-        show = function() end, close = function() end,
+        show = function(_, w) shown[#shown + 1] = w end,
+        close = function(_, w)
+            for i = #shown, 1, -1 do
+                if shown[i] == w then table.remove(shown, i) end
+            end
+        end,
         nextTick = function(_, f) f() end,
         scheduleIn = function(_, t, f) scheduled[#scheduled + 1] = { t = t, f = f } end,
         unschedule = function() end,
@@ -473,6 +505,7 @@ function M.install(opts)
         preventStandby = function() end, allowStandby = function() end,
     }
     M.scheduled = scheduled
+    M.shown = shown
     M.flushScheduled = function()
         local pending = scheduled
         scheduled = {}

@@ -87,7 +87,7 @@ M.pushPage = pushPage
 
 --- Show (or replace) a list screen.
 --@param page table { items, boxes?, hasMore, nextOffset }
---@param ctx table { plugin, title, subtitle?, fetch(offset, on_page), empty_text?, on_close? }
+--@param ctx table { plugin, title, subtitle?, fetch(offset, on_page), empty_text? }
 function M.show(page, ctx)
     ctx = ctx or {}
     local plugin = ctx.plugin
@@ -125,7 +125,17 @@ function M.show(page, ctx)
         multilines_show_more_text = false,
         width = Screen:getWidth(),
         height = Screen:getHeight(),
-        close_callback = ctx.on_close,
+
+        -- **No `close_callback`, on purpose.**  It is the tempting way to run
+        -- something when the list is dismissed, and `Menu` honours it in two
+        -- places, not one: `onCloseAllMenus` (menu.lua:1471), where it does mean
+        -- "this menu is gone" — and `onMenuSelect` (menu.lua:1375), which runs it
+        -- after `onMenuChoice` for **every leaf row** with the menu still on the
+        -- stack.  A search results list that reopened the term box from there put
+        -- the search box on top of every book you tapped.
+        --
+        -- Nothing needs it now: the list is pushed over the Taaghche menu it came
+        -- from, so closing the results lands there by itself.
 
         --- **Replaces `Menu:onGotoPage`.**  Every internal caller does
         --- `self:onGotoPage(page)`, which finds this field before the method, so

@@ -97,7 +97,6 @@ function M.run(plugin, term, sort, offset)
                     M.fetchPage(plugin, term, state.sort, next_offset, on_page, on_error)
                 end,
                 empty_text = ("چیزی برای «%s» پیدا نشد."):format(term),
-                on_close = function() M.dialog(plugin) end,
             })
         end)
     end)
