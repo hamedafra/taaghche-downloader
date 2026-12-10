@@ -16,7 +16,7 @@
 
 | | |
 |---|---|
-| ![جستجو با کیبورد فارسی در پلاگین طاقچه برای KOReader](screenshots/01-search.png) | ![نتایج جستجو با جلد و صفحه‌بندی در KOReader](screenshots/02-results.png) |
+| ![جستجو با کیبورد فارسی در پلاگین طاقچه برای KOReader](screenshots/01-search.png) | ![منوی اصلی پلاگین طاقچه در KOReader](screenshots/02-main-menu.png) |
 | ![صفحه‌ی مشخصات کتاب طاقچه و گزینه‌های دریافت](screenshots/03-book.png) | ![مرور دسته‌های طاقچه در KOReader](screenshots/04-browse.png) |
 
 ---
