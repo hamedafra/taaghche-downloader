@@ -43,14 +43,28 @@
 
 ## نصب
 
-`koreader/taaghche.koplugin` را داخل پوشه‌ی پلاگین‌های KOReader کپی کنید،
-KOReader را دوباره باز کنید، و **طاقچه** را در منوی اصلی پیدا کنید:
+[**taaghche.koplugin-0.2.0.zip**][release] را باز کنید و پوشه‌ی
+`taaghche.koplugin` را داخل پوشه‌ی پلاگین‌های KOReader کپی کنید، بعد KOReader
+را دوباره باز کنید و **طاقچه** را در منوی اصلی پیدا کنید:
+
+</div>
+
+```bash
+unzip taaghche.koplugin-0.2.0.zip -d /tmp/
+scp -r -P 2222 /tmp/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
+```
+
+<div dir="rtl">
+
+یا پوشه را مستقیم از خود ریپو بردارید:
 
 </div>
 
 ```bash
 scp -r -P 2222 koreader/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
 ```
+
+<div dir="rtl">
 
 <div dir="rtl">
 
@@ -155,3 +169,5 @@ MIT.
 سایت می‌زنند.
 
 </div>
+
+[release]: https://github.com/hamedafra/taaghche-downloader/releases/latest

@@ -35,12 +35,22 @@ Each reader signs in with **their own** Taaghche account. Nothing is baked in.
 
 ## Install
 
-Copy `koreader/taaghche.koplugin` into your KOReader plugins directory, restart
-KOReader, and find **طاقچه** in the main menu:
+[**taaghche.koplugin-0.2.0.zip**][release] — unzip it and copy the
+`taaghche.koplugin` folder into KOReader's plugins directory, then restart
+KOReader and find **طاقچه** in the main menu:
+
+```bash
+unzip taaghche.koplugin-0.2.0.zip -d /tmp/
+scp -r -P 2222 /tmp/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
+```
+
+Or take the folder straight out of this repo:
 
 ```bash
 scp -r -P 2222 koreader/taaghche.koplugin root@<kindle>:/mnt/us/koreader/plugins/
 ```
+
+[release]: https://github.com/hamedafra/taaghche-downloader/releases/latest
 
 Then **طاقچه → ورود به طاقچه** and type your contact and password once. They live
 in `<koreader>/taaghche.koplugin/config.lua` in plaintext on purpose: the login
