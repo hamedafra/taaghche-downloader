@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# the C Kindle app's objects (src/ is not in this repo, but the Makefile is
+# still here in the working tree)
+*.o
+*.so
+taaghche
+
+# the plugin, packaged
+*.zip
+
+# a session, if one is ever dropped in the tree
+.tq_session*
+
+# this session
+.claude/
