@@ -264,14 +264,19 @@ function M.addToMainMenu(plugin, menu_items)
 
     ---------------------------------------------------------- دسته‌ها
 
-    for i, preset in ipairs(Browse.presets()) do
-        -- the rule goes under the **last** preset, not above the first
-        local entry = add{
+    for _, preset in ipairs(Browse.presets()) do
+        add{
             text = preset.title,
             callback = function() Browse.run(plugin, preset.key) end,
         }
-        if i == #Browse.presets() then rule(entry) end
     end
+
+    -- Dynamic categories & subcategories fetched from Taaghche (`/v2/categories`).
+    rule(add{
+        text = "دسته‌بندی‌ها",
+        keep_menu_open = false,
+        sub_item_table_func = function(touch_menu) return Browse.categoryMenu(plugin, touch_menu) end,
+    })
 
     add{
         text = "ترتیب جستجو",

@@ -79,9 +79,10 @@ M.BUILDS = {
         reckey = unhex("e414a44ca793726dea18f79d1c90844e"),
         reciv = unhex("e681f1980b0038f38a1b1aa3811dbeb5"),
         t = {
-            ["!!"] = unhex("e1e5c0d20e243effaed28353b79a1776"),
-            ["!"] = unhex("9e06870900ca6da9199bea747f5f1ab2"),
-            [""] = unhex("21402324255e262a5157455254595549"),
+            ["!!"]   = unhex("e1e5c0d20e243effaed28353b79a1776"),
+            ["!"]    = unhex("9e06870900ca6da9199bea747f5f1ab2"),  -- EPUB single-!
+            ["!pdf"] = unhex("24fd23d8b333eb2f0c0d509133dcb244"),  -- PDF single-! (0xdcccc @ 0x63d)
+            [""]     = unhex("21402324255e262a5157455254595549"),  -- un-prefixed
         },
     },
 }
@@ -191,6 +192,35 @@ function M.decode_container(data, keystr, build, ctype)
         or attempt(function() return M.decode_cache(data, keystr, build) end)
     if out then return out end
     return nil, "neither ECB nor ChaCha+ECB produced a valid magic"
+end
+
+--- Unwrap `order.key` into candidate 16-byte container AES keys.
+--- Free books, purchased books and free samples arrive without `indexData` and
+--- carry their AES key wrapped in `order.key`:
+---   - `"!<b64>"`  -> EPUB uses `build.t["!"]`, PDF uses `build.t["!pdf"]`
+---   - `"<b64>"`   -> legacy un-prefixed uses `build.t[""]`
+---   - `"!!<b64>"` -> subscription file-id (not a container key; uses `indexData`)
+--@return table list of 16-byte candidate keys
+function M.keys_from_order_key(order_key, build)
+    build = build or M.BUILDS[M.DEFAULT_BUILD]
+    if type(order_key) ~= "string" or order_key == "" then return {} end
+    if order_key:sub(1, 2) == "!!" then return {} end
+
+    local keys = {}
+    if order_key:sub(1, 1) == "!" then
+        local k16 = b64.decode(order_key:sub(2):gsub("%s", ""))
+        if #k16 ~= 16 then return {} end
+        local k_epub = aes.ecb_decrypt(build.t["!"], k16)
+        if k_epub and #k_epub == 16 then keys[#keys + 1] = k_epub end
+        local k_pdf = aes.ecb_decrypt(build.t["!pdf"], k16)
+        if k_pdf and #k_pdf == 16 then keys[#keys + 1] = k_pdf end
+    else
+        local k16 = b64.decode(order_key:gsub("%s", ""))
+        if #k16 ~= 16 then return {} end
+        local k_plain = aes.ecb_decrypt(build.t[""], k16)
+        if k_plain and #k_plain == 16 then keys[#keys + 1] = k_plain end
+    end
+    return keys
 end
 
 --- Stage 4: "<id>:<wrappers><b64>" -> order text (license check only).

@@ -25,6 +25,7 @@ local M = {}
 M.COVER_DIR = Config.COVER_DIR
 M.CACHE_DIR = Config.CACHE_DIR
 M.DETAIL_TTL = 7 * 24 * 3600
+M.CATEGORIES_TTL = 24 * 3600
 
 local function mkdir(path)
     if lfs.attributes(path, "mode") == "directory" then return true end
@@ -127,6 +128,63 @@ function M.details(id, force)
     if not o then return nil, err end
     M.saveDetails(id, o)
     return o
+end
+
+--------------------------------------------------------------- categories
+
+local function categoriesPath()
+    return M.CACHE_DIR .. "/categories.json"
+end
+
+--- Cached category response (`{ categories = { ... } }`), or nil.
+--@param allow_stale boolean return cached data even past CATEGORIES_TTL
+function M.getCategories(allow_stale)
+    local path = categoriesPath()
+    local attr = lfs.attributes(path)
+    if not attr or attr.mode ~= "file" then return nil end
+    if not allow_stale and M.CATEGORIES_TTL > 0
+            and (os.time() - attr.modification) > M.CATEGORIES_TTL then
+        return nil
+    end
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local text = f:read("a")
+    f:close()
+    local ok, decoded = pcall(JSON.decode, text)
+    if ok and type(decoded) == "table" and type(decoded.categories) == "table" then
+        return decoded
+    end
+    logger.warn("store: corrupt categories cache")
+    return nil
+end
+
+function M.saveCategories(tbl)
+    mkdir(M.CACHE_DIR)
+    local f = io.open(categoriesPath(), "w")
+    if not f then return false end
+    f:write(JSON.encode(tbl))
+    f:close()
+    return true
+end
+
+--- Categories from cache (24h TTL) or live from Taaghche.
+--- Falls back to stale cache if the network fetch fails.
+function M.categories(force)
+    if not force then
+        local cached = M.getCategories(false)
+        if cached then return cached end
+    end
+    local o, err = Api.categories(15)
+    if o and type(o.categories) == "table" then
+        M.saveCategories(o)
+        return o
+    end
+    local stale = M.getCategories(true)
+    if stale then
+        logger.warn("store: using stale categories cache —", tostring(err))
+        return stale
+    end
+    return nil, err or "دریافت دسته‌بندی‌ها ناموفق بود"
 end
 
 --------------------------------------------------------------- clearing

@@ -408,6 +408,11 @@ function M.browse(filters, offset, order, timeout)
     return M.getJSON(M.GET, "/v2/everything", query, nil, timeout or 40)
 end
 
+--- `GET /v2/categories` — the full category & subcategory tree (`categories[]`).
+function M.categories(timeout)
+    return M.getJSON(M.GET, "/v2/categories", nil, nil, timeout or 20)
+end
+
 --------------------------------------------------------------- book details
 
 --- `GET /v2/book/<id>` — the whole PDP: book{}, comments, quotes, relatedBooks.

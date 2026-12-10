@@ -32,7 +32,7 @@
 ### امکانات
 
 - **جستجو با کیبورد فارسی:** جستجو بر اساس عنوان، نویسنده یا موضوع با ۶ حالت مرتب‌سازی (مرتبط‌ترین، پرفروش‌ترین، کوتاه‌ترین، ارزان‌ترین، جدیدترین و محبوب‌ترین) و بارگذاری خودکار صفحه‌های بعدی.
-- **مرور دسته‌ها:** دسترسی سریع به **کتاب‌های تازه**، **کتاب‌های الکترونیکی**، **بی‌نهایت به پیشنهاد سردبیر** و **کتاب‌های رایگان** با امکان تغییر ترتیب نمایش.
+- **مرور دسته‌ها و دسته‌بندی‌ها:** دسترسی سریع به **کتاب‌های تازه**، **کتاب‌های الکترونیکی**، **بی‌نهایت به پیشنهاد سردبیر**، **کتاب‌های رایگان** و منوی کامل **دسته‌بندی‌ها** (همراه با زیردسته‌ها، دریافت‌شده به‌صورت زنده از طاقچه) با امکان تغییر ترتیب نمایش.
 - **کتاب‌های من:** دسترسی به کتابخانه‌ی شخصی شما در طاقچه در چهار بخش **کتاب‌های الکترونیکی**، **کتاب‌های صوتی**، **نشان‌شده‌ها** و **اشتراک بی‌نهایت**.
 - **صفحه‌ی کامل مشخصات کتاب:** نمایش جلد، توضیحات، قیمت و تخفیف، ناشر، سال نشر، تعداد صفحه، امتیاز، فرمت، حجم فایل و ISBN. با لمس نام نویسنده آثار او جستجو می‌شود، با لمس ISBN در کلیپ‌بورد کپی می‌شود و با لمس جلد، تصویر آن تمام‌صفحه باز می‌شود.
 - **دانلود مستقیم کتاب‌های خریداری‌شده و بی‌نهایت:** دریافت کتاب‌های خریداری‌شده و کتاب‌های اشتراک **بی‌نهایت** با نوار پیشرفت و امکان لغو دانلود. اگر کتابی را هنوز نخریده‌اید، لینک خرید آن نمایش داده می‌شود تا کپی کنید.
@@ -88,9 +88,9 @@
 </details>
 
 <details>
-<summary><b>آیا کتاب‌های صوتی یا نمونه‌ی رایگان کار می‌کنند؟</b></summary>
+<summary><b>آیا کتاب‌های صوتی پشتیبانی می‌شوند؟</b></summary>
 
-کتاب‌های صوتی در «کتاب‌های من» و صفحه‌ی کتاب نمایش داده می‌شوند، اما KOReader مخصوص مطالعه‌ی کتاب‌های متنی (EPUB و PDF) است. دانلود برخی نمونه‌های رایگان نیز در حال حاضر محدودیت دارد.
+کتاب‌های صوتی در «کتاب‌های من» و صفحه‌ی مشخصات کتاب نمایش داده می‌شوند، اما KOReader مخصوص مطالعه‌ی کتاب‌های متنی (EPUB و PDF) است.
 </details>
 
 <details>
@@ -112,7 +112,7 @@ It works on any device running KOReader — including **Kindle**, **Kobo**, **Po
 ### Features
 
 - **Search with Persian keyboard:** Search by title, author, or topic with 6 sort options and automatic pagination.
-- **Browse sections:** Quick access to New Releases, E-books, Editor's Picks (Infinity), and Free Books, with configurable sort order.
+- **Browse sections & categories:** Quick access to New Releases, E-books, Editor's Picks (Infinity), Free Books, and the full dynamic **Categories** tree (with subcategories fetched live from Taaghche), with configurable sort order.
 - **My Library:** View your personal Taaghche library across all four tabs: E-books, Audiobooks, Bookmarked, and Infinity subscription books.
 - **Rich book details:** Cover art, full description, pricing & discounts, publisher, page count, rating, format, file size, and ISBN. Tap the author to search their books, tap ISBN to copy, or tap the cover to view it full screen.
 - **Direct download for owned & Infinity books:** Download purchased and Taaghche Infinity books directly to your device with a progress bar and cancellation support. Unowned books provide the purchase URL to copy.

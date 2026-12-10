@@ -92,20 +92,88 @@ function M.hasCover(opf)
         or opf:find('<[mM][eE][tT][aA][^>]*name%s*=%s*["\']cover["\']') ~= nil
 end
 
---- The cover page: the image, full-bleed, nothing around it.
-function M.coverPage(title, ext)
+--- Parse (width, height) from PNG IHDR or JPEG SOF markers, pure Lua.
+function M.imageSize(data)
+    if type(data) ~= "string" then return nil end
+    local n = #data
+    -- PNG: 8-byte signature + 4-byte length + "IHDR" + 4-byte width + 4-byte height
+    if n >= 24 and data:sub(1, 8) == "\x89PNG\r\n\x1a\n" and data:sub(13, 16) == "IHDR" then
+        local w1, w2, w3, w4, h1, h2, h3, h4 = data:byte(17, 24)
+        local w = ((w1 * 256 + w2) * 256 + w3) * 256 + w4
+        local h = ((h1 * 256 + h2) * 256 + h3) * 256 + h4
+        if w > 0 and h > 0 then return w, h end
+        return nil
+    end
+    -- JPEG: walk segments until a Start-Of-Frame (SOF) marker
+    if n >= 4 and data:sub(1, 2) == "\xff\xd8" then
+        local i = 3
+        while i + 1 <= n do
+            while i <= n and data:byte(i) ~= 0xFF do i = i + 1 end
+            while i <= n and data:byte(i) == 0xFF do i = i + 1 end
+            if i > n then break end
+            local marker = data:byte(i)
+            i = i + 1
+            if marker == 0xD9 or marker == 0xDA then break end
+            if marker == 0x01 or (marker >= 0xD0 and marker <= 0xD8) then
+                -- standalone marker, no payload
+            else
+                if i + 1 > n then break end
+                local seg_len = data:byte(i) * 256 + data:byte(i + 1)
+                if seg_len < 2 or i + seg_len - 1 > n then break end
+                local is_sof = (marker >= 0xC0 and marker <= 0xCF)
+                    and marker ~= 0xC4 and marker ~= 0xC8 and marker ~= 0xCC
+                if is_sof and seg_len >= 7 then
+                    local h = data:byte(i + 3) * 256 + data:byte(i + 4)
+                    local w = data:byte(i + 5) * 256 + data:byte(i + 6)
+                    if w > 0 and h > 0 then return w, h end
+                end
+                i = i + seg_len
+            end
+        end
+    end
+    return nil
+end
+
+--- The cover page: full-screen SVG wrapper (Calibre/EPUB standard) when image
+--- dimensions are known, falling back to full-width <img>.
+function M.coverPage(title, ext, width, height)
     local safe_title = xml_escape(title or "جلد")
-    return [[<?xml version="1.0" encoding="UTF-8"?>
+    local img_href = M.IMAGE_NAME .. "." .. (ext or "jpeg")
+    if width and height and width > 0 and height > 0 then
+        return [[<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" dir="rtl" lang="fa">
 <head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
 <title>]] .. safe_title .. [[</title>
 <style type="text/css">
 @page { margin: 0; padding: 0; }
-body { margin: 0; padding: 0; text-align: center; }
-img { max-width: 100%; max-height: 99%; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; text-align: center; }
+div { margin: 0; padding: 0; width: 100%; height: 100%; text-align: center; }
+svg { display: block; width: 100%; height: 100%; }
 </style>
 </head>
-<body><img src="]] .. M.IMAGE_NAME .. [[.]] .. (ext or "jpeg") .. [[" alt="]] .. safe_title .. [["/></body>
+<body>
+<div>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100%" height="100%" viewBox="0 0 ]] .. tostring(width) .. " " .. tostring(height) .. [[" preserveAspectRatio="xMidYMid meet">
+<image width="]] .. tostring(width) .. [[" height="]] .. tostring(height) .. [[" xlink:href="]] .. img_href .. [["/>
+</svg>
+</div>
+</body>
+</html>
+]]
+    end
+    return [[<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" dir="rtl" lang="fa">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+<title>]] .. safe_title .. [[</title>
+<style type="text/css">
+@page { margin: 0; padding: 0; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; text-align: center; }
+img { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
+</style>
+</head>
+<body><img src="]] .. img_href .. [[" alt="]] .. safe_title .. [["/></body>
 </html>
 ]]
 end
@@ -291,8 +359,9 @@ function M.addCover(epub_path, image, title)
     archive.files[opf_name] = patched
 
     local prefix = opf_dir(opf_name)
+    local img_w, img_h = M.imageSize(image)
     archive.files[prefix .. M.IMAGE_NAME .. "." .. media_ext] = image
-    archive.files[prefix .. M.PAGE_NAME .. ".xhtml"] = M.coverPage(title, media_ext)
+    archive.files[prefix .. M.PAGE_NAME .. ".xhtml"] = M.coverPage(title, media_ext, img_w, img_h)
     -- Keep the order, with the two new files at the end.  `mimetype` stays first
     -- because it was first in the source and the order is walked as-is.
     archive.order[#archive.order + 1] = prefix .. M.IMAGE_NAME .. "." .. media_ext

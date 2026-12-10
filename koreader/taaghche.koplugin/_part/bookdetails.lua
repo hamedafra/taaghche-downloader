@@ -267,27 +267,28 @@ function BookDetailsDialog:_generateMetaLines()
     end
     if #pub_parts > 0 then meta_lines[#meta_lines + 1] = table.concat(pub_parts, " · ") end
 
+    local LRI, RLI, FSI, PDI = "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"
     local tech = {}
     if book.pages and book.pages ~= 0 then
-        tech[#tech + 1] = UI.faDigits(book.pages) .. " صفحه"
+        tech[#tech + 1] = FSI .. UI.faDigits(book.pages) .. " صفحه" .. PDI
     end
     if type(book.rating) == "number" and book.rating > 0 then
         local counts = book.rate_counts
-        tech[#tech + 1] = "\u{2605}\u{00A0}" .. UI.faDigits(("%.1f"):format(book.rating))
-            .. (counts and counts > 0 and (" (" .. UI.faDigits(counts) .. ")") or "")
+        tech[#tech + 1] = LRI .. "\u{2605}\u{00A0}" .. UI.faDigits(("%.1f"):format(book.rating))
+            .. (counts and counts > 0 and (" (" .. UI.faDigits(counts) .. ")") or "") .. PDI
     end
     if book.audio then
         local d = tonumber(book.duration)
         if d and d > 0 then
-            tech[#tech + 1] = ("%d:%02d:%02d"):format(math.floor(d / 3600),
-                math.floor((d % 3600) / 60), d % 60)
+            tech[#tech + 1] = LRI .. ("%d:%02d:%02d"):format(math.floor(d / 3600),
+                math.floor((d % 3600) / 60), d % 60) .. PDI
         end
     end
-    if book.size then tech[#tech + 1] = book.size end
-    if book.format and book.format ~= "" then tech[#tech + 1] = book.format end
-    -- RLM isolates mixed RTL/LTR chunks (Persian pages/size vs Latin EPUB/PDF)
-    -- so bidi reordering does not scramble numbers across separators.
-    if #tech > 0 then meta_lines[#meta_lines + 1] = "\u{200F}" .. table.concat(tech, "\u{200F} · \u{200F}") end
+    if book.size then tech[#tech + 1] = FSI .. book.size .. PDI end
+    if book.format and book.format ~= "" then tech[#tech + 1] = LRI .. book.format .. PDI end
+    -- RLI/PDI + per-chunk isolates keep mixed Persian/Latin tokens in clean
+    -- RTL order even when KOReader's UI language is LTR (English).
+    if #tech > 0 then meta_lines[#meta_lines + 1] = RLI .. table.concat(tech, " · ") .. PDI end
 
     return meta_lines
 end
@@ -1043,9 +1044,11 @@ end
 
 function BookDetailsDialog:_buildHtmlSection(divider_text, raw_html)
     local section_group = VerticalGroup:new{ align = "left" }
+    -- MuPDF quirk: `direction: rtl` alone aligns right with proper RTL
+    -- punctuation, while adding `text-align: right` flips alignment to left.
     local engine_css = [[
         @page { margin: 0; }
-        body { margin: 0; padding: 0 12px 0 0; font-family: sans-serif; direction: rtl; text-align: right; line-height: 1.5; }
+        body { margin: 0; padding: 0 12px 0 0; font-family: sans-serif; direction: rtl; line-height: 1.5; }
         p, div { margin: 0; margin-bottom: 0.5em; }
         b, strong, h1, h2, h3, h4, h5, h6 { font-weight: normal; }
         a { text-decoration: none; }

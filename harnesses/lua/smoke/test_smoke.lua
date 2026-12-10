@@ -786,15 +786,19 @@ do
         ok("ورود is first", texts[1] and texts[1]:find("ورود") == 1, texts[1])
         ok("جستجو is second", texts[2] == "جستجو", texts[2])
         ok("کتاب‌های من is third", texts[3] and texts[3]:find("کتاب‌های من") == 1, texts[3])
-        -- the rules: under ورود, under کتاب‌های من, under the last preset, under
+        -- the rules: under ورود, under کتاب‌های من, under دسته‌بندی‌ها, under
         -- ترتیب دسته‌ها — and nowhere else.
         local rules = {}
         for i, e in ipairs(sub) do if e.separator then rules[#rules + 1] = i end end
         ok("four rules", #rules == 4, table.concat(rules, ","))
         ok("rule under ورود", rules[1] == 1, rules[1])
         ok("rule under کتاب‌های من", rules[2] == 3, rules[2])
-        ok("rule under the last preset", rules[3] == 7, rules[3])
-        ok("rule under ترتیب دسته‌ها", rules[4] == 9, rules[4])
+        ok("rule under دسته‌بندی‌ها", rules[3] == 8, rules[3])
+        ok("rule under ترتیب دسته‌ها", rules[4] == 10, rules[4])
+        ok("دسته‌بندی‌ها sits directly under کتاب‌های رایگان",
+           sub[7] and sub[7].text == "کتاب‌های رایگان"
+           and sub[8] and sub[8].text == "دسته‌بندی‌ها"
+           and type(sub[8].sub_item_table_func) == "function")
         -- The four library tabs, under کتاب‌های من.
     local lib = nil
     for _, e in ipairs(sub) do if (e.text or "") == "کتاب‌های من" then lib = e end end
@@ -1229,6 +1233,17 @@ do
     local png_page = Epub.coverPage('A & "B"', "png")
     ok("coverPage uses png extension and escapes title",
        png_page:find('src="tq-cover.png"', 1, true) ~= nil and png_page:find("A &amp; &quot;B&quot;", 1, true) ~= nil)
+    local svg_page = Epub.coverPage("تست", "jpeg", 600, 900)
+    ok("coverPage with dimensions builds full-screen SVG cover",
+       svg_page:find('viewBox="0 0 600 900"', 1, true) ~= nil
+       and svg_page:find('xlink:href="tq-cover.jpeg"', 1, true) ~= nil)
+    -- Minimal valid PNG header with 400x600 IHDR and JPEG SOF0 with 300x450
+    local fake_png = "\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x01\x90\0\0\x02\x58"
+    local pw, ph = Epub.imageSize(fake_png)
+    ok("Epub.imageSize parses PNG dimensions", pw == 400 and ph == 600, tostring(pw) .. "x" .. tostring(ph))
+    local fake_jpg = "\xff\xd8\xff\xc0\0\x0b\x08\x01\xc2\x01\x2c\0\0\0\0"
+    local jw, jh = Epub.imageSize(fake_jpg)
+    ok("Epub.imageSize parses JPEG SOF0 dimensions", jw == 300 and jh == 450, tostring(jw) .. "x" .. tostring(jh))
 
     -- 5. Store.clearAll on missing dir and Store.getDetails(id, true)
     local saved_cover_dir = Store.COVER_DIR
@@ -1319,8 +1334,10 @@ do
         raw_details = { book = { id = 700, type = "Text", title = "تست", description = "<p>متن فارسی.</p>" } },
         plugin = { ui = {} }, ctx = {},
     }
-    ok("BookDetailsDialog description CSS sets direction: rtl",
-       det_dlg.scrollable_html and tostring(det_dlg.scrollable_html.css):find("direction:%s*rtl") ~= nil)
+    ok("BookDetailsDialog description CSS sets direction: rtl without MuPDF-inverting text-align: right",
+       det_dlg.scrollable_html
+       and tostring(det_dlg.scrollable_html.css):find("direction:%s*rtl") ~= nil
+       and tostring(det_dlg.scrollable_html.css):find("text%-align:%s*right") == nil)
     local real_store_cover = Store.cover
     local blocked_cover = false
     Store.cover = function() blocked_cover = true end
@@ -1329,11 +1346,60 @@ do
     Store.cover = real_store_cover
     ok("BookPart.show does not block on synchronous Store.cover", not blocked_cover)
 
-    -- 13. taaghche crypto guards malformed inputs
+    -- 13. taaghche crypto guards malformed inputs & unwraps single-! EPUB/PDF order keys
     local ks_bad, ks_err = tq.keystr_from_record("short")
     ok("keystr_from_record returns nil+err on short record", ks_bad == nil and ks_err ~= nil)
     local dw_bad, dw_err = tq.decode_wire("not16", string.rep("k", 16))
     ok("decode_wire returns nil+err on bad length", dw_bad == nil and dw_err ~= nil)
+    local epub_cands = tq.keys_from_order_key("!i82LdQG/jz5K2ZnE7eG/8w==")
+    ok("keys_from_order_key unwraps single-! EPUB key",
+       #epub_cands == 2 and epub_cands[1] == "SRN3oXh7v8coaCkb", tostring(epub_cands[1]))
+    local pdf_cands = tq.keys_from_order_key("!0ueHCVhhcs24NHIf8Qxxrg==")
+    ok("keys_from_order_key unwraps single-! PDF key",
+       #pdf_cands == 2 and tq.hex(pdf_cands[2]) == "ab762fa0d0ee0ea41d014836c67588ea",
+       pdf_cands[2] and tq.hex(pdf_cands[2]))
+    ok("keys_from_order_key ignores !! subscription keys", #tq.keys_from_order_key("!!i82LdQG/jz5K2ZnE7eG/8w==") == 0)
+
+    -- 14. Dynamic categories tree, Persian sorting, nested subcategories, and categoryMenu
+    local sample_cats = {
+        { id = 1, title = "همه‌ی کتاب‌ها", slug = "category/all" }, -- no parent -> excluded
+        { id = 232, parent = 0, title = "پادکست", slug = nil },     -- no slug -> excluded
+        { id = 99, parent = 0, title = "مخفی", slug = "x", shouldUnlink = true },
+        { id = 50, parent = 0, title = "کودک و نوجوان", slug = "category/kids" },
+        { id = 31, parent = 0, title = "ادبیات", slug = "category/lit" },
+        { id = 40, parent = 0, title = "پژوهش", slug = "category/res" },
+        { id = 69, parent = 31, title = "شعر", slug = "category/poetry" },
+        { id = 62, parent = 31, title = "علمی تخیلی", slug = "category/scifi" },
+        { id = 700, parent = 69, title = "شعر کهن", slug = "category/classic-poetry" },
+    }
+    local tree = Browse.buildCategoryTree(sample_cats)
+    ok("buildCategoryTree filters invalid/audio/unlinked roots", #tree == 3, #tree)
+    ok("buildCategoryTree sorts in Persian alphabetical order",
+       tree[1].title == "ادبیات" and tree[2].title == "پژوهش" and tree[3].title == "کودک و نوجوان",
+       tree[1] and (tree[1].title .. " | " .. tree[2].title .. " | " .. tree[3].title))
+    ok("buildCategoryTree nests 3 levels deep",
+       #tree[1].children == 2 and tree[1].children[1].title == "شعر"
+       and #tree[1].children[1].children == 1
+       and tree[1].children[1].children[1].title == "شعر کهن")
+
+    Store.saveCategories({ categories = sample_cats })
+    local cat_rows = Browse.categoryMenu({ whenOnline = function(_, f) f() end }, nil)
+    ok("categoryMenu builds rows plus refresh button",
+       #cat_rows == 4 and cat_rows[1].text == "ادبیات" and cat_rows[4].text == "بروزرسانی دسته‌بندی‌ها",
+       tostring(#cat_rows))
+    ok("parent category submenu starts with همه‌ی کتاب‌های ...",
+       type(cat_rows[1].sub_item_table) == "table"
+       and cat_rows[1].sub_item_table[1].text == "همه‌ی کتاب‌های ادبیات"
+       and cat_rows[1].sub_item_table[1].separator == true)
+    ok("nested subcategory also has submenu with همه‌ی کتاب‌های شعر",
+       type(cat_rows[1].sub_item_table[2].sub_item_table) == "table"
+       and cat_rows[1].sub_item_table[2].sub_item_table[1].text == "همه‌ی کتاب‌های شعر"
+       and cat_rows[1].sub_item_table[2].sub_item_table[2].text == "شعر کهن")
+    ok("leaf category has callback directly", type(cat_rows[2].callback) == "function" and cat_rows[2].sub_item_table == nil)
+    local cf = Browse.categoryFilters(31)
+    ok("categoryFilters sets category + ebook + target",
+       cf.list[1].type == 1 and cf.list[1].value == 31 and cf.list[2].type == 21 and cf.list[3].type == 50)
+    os.remove(Store.CACHE_DIR .. "/categories.json")
 end
 
 --------------------------------------------------------------- live checks

@@ -35,6 +35,7 @@ local util = require("util")
 local lfs = require("libs/libkoreader-lfs")
 
 local UIManager = require("ui/uimanager")
+local Event = require("ui/event")
 local ReaderUI = require("apps/reader/readerui")
 local Device = require("device")
 
@@ -135,30 +136,29 @@ local function fetchAndDecrypt(item, target, opts)
     local preview = (order.order_type == Api.ORDER.PREVIEW)
     local ext = EXT[order.type] or "epub"
     local tmp = target .. M.TEMP_SUFFIX
-    -- Adjust final target extension to match what the server actually returned
-    -- (e.g. a PDF rendition when `item.has_epub` wasn't set or epub was absent).
-    if target:match("%.[^/%.]+$") ~= ("." .. ext) then
-        target = target:gsub("%.[^/%.]+$", "." .. ext)
-    end
 
-    -- 2. indexData → keystr, before spending the bandwidth
-    local keystr
+    -- 2. Derive candidate container keys before spending bandwidth.
+    --    - Subscription orders carry `indexData` (Stage 1+2).
+    --    - Free books, purchased books and free samples carry a wrapped key in
+    --      `order.key` (`!<b64>` or `<b64>`) with no `indexData`.
+    local key_candidates = {}
     if order.index_data and order.index_data ~= "" then
         local record = tq.record_from_blob(order.index_data)
         if not record then
             return { error = "indexData غیرقابل‌دیکود (" .. #order.index_data .. " کاراکتر)" }
         end
-        local key_err
-        keystr, key_err = tq.keystr_from_record(record)
+        local keystr, key_err = tq.keystr_from_record(record)
         if not keystr then
             return { error = "استخراج کلید ناموفق: " .. tostring(key_err) }
         end
-        logger.dbg("download: keystr", tq.hex(keystr))
+        key_candidates[#key_candidates + 1] = keystr
+        logger.dbg("download: keystr from indexData", tq.hex(keystr))
+    elseif order.key and order.key ~= "" and order.key:sub(1, 2) ~= "!!" then
+        key_candidates = tq.keys_from_order_key(order.key)
+        logger.dbg("download: unwrapped", #key_candidates, "candidate key(s) from order.key")
     elseif not preview then
-        -- Always means the same thing: the session was minted by
-        -- /v4/site/auth/… instead of /v4/auth/….  A *sample* is allowed through
-        -- without one — those are not always sealed — and the sniff in step 4 is
-        -- what actually decides.
+        -- `!!` key with empty `indexData` means the session was minted by
+        -- `/v4/site/auth/…` instead of `/v4/auth/…`.
         return { error = "indexData خالی است — سشن Site است، نه Android. "
                         .. "یک بار از منو «ورود» بزنید تا از مسیر درست لاگین شود." }
     end
@@ -172,47 +172,55 @@ local function fetchAndDecrypt(item, target, opts)
     local container = r.bytes
     logger.dbg("download: container", container, "bytes")
 
-    -- 4. decrypt.  No ctype: `decode_container` tries the wire form first, which
-    -- is what step 3 fetched, and falls back to the app-cache form if a future
-    -- server ever starts sending that instead.
+    -- 4. decrypt.  Try plaintext sniff first, then each candidate key.
     local f = io.open(tmp, "rb")
     if not f then return { error = "خطا در باز کردن " .. tmp } end
     local data = f:read("a")
     f:close()
 
-    -- **Sniff before decoding.**  A sealed container is opaque bytes; a plaintext
-    -- epub opens with the zip local-file header and a PDF opens with `%PDF-`.
-    -- Guessing from the order type would be wrong for a sample the server hands
-    -- over unencrypted, and passing sealed bytes through when `keystr` is nil
-    -- would write ciphertext to disk as a book.
     local is_plain = (data:sub(1, 4) == "PK\x03\x04") or (data:sub(1, 5) == "%PDF-")
     local plain, derr
     if is_plain then
         logger.dbg("download: plaintext — nothing to decrypt")
         plain = data
-    elseif not keystr then
+    elseif #key_candidates == 0 then
         os.remove(tmp)
         return { error = "فایل رمزنگاری شده است و کلید رمزگشایی دریافت نشد." }
     else
-        plain, derr = tq.decode_container(data, keystr)
+        for _, ks in ipairs(key_candidates) do
+            plain, derr = tq.decode_container(data, ks)
+            if plain then break end
+        end
         if not plain then
             os.remove(tmp)
             return { error = "دیکود: " .. tostring(derr) }
         end
     end
 
-    -- 5. the free integrity check.  The rendition to check against comes from the
-    -- button that was pressed (the dialog knows which file it asked for); without
-    -- it, fall back to the epub/pdf the reply named.
+    -- Detect actual file format from decrypted magic (samples with type 2 can
+    -- be PDF even when the initial filename guess was `.epub`).
+    if plain:sub(1, 5) == "%PDF-" then
+        ext = "pdf"
+    elseif plain:sub(1, 4) == "PK\x03\x04" then
+        ext = "epub"
+    end
+    if target:match("%.[^/%.]+$") ~= ("." .. ext) then
+        target = target:gsub("%.[^/%.]+$", "." .. ext)
+    end
+
+    -- 5. the free integrity check.  Match against `order.type` first (what the
+    -- server actually delivered), falling back to `opts.want_type`.
     local expected
     local files = opts.files or (item.raw and item.raw.files)
     if files then
-        local want_type = opts.want_type
-        if not want_type then
-            want_type = (ext == "pdf") and 1 or 3
-        end
+        local want_type = order.type or opts.want_type or ((ext == "pdf") and 1 or 3)
         for _, fe in ipairs(files) do
             if fe.type == want_type then expected = fe.size end
+        end
+        if not expected and opts.want_type and opts.want_type ~= want_type then
+            for _, fe in ipairs(files) do
+                if fe.type == opts.want_type then expected = fe.size end
+            end
         end
     end
     if expected and expected > 0 and #plain ~= expected then
@@ -221,7 +229,11 @@ local function fetchAndDecrypt(item, target, opts)
                                        #plain, expected) }
     end
 
-    local out = io.open(target, "wb")
+    -- Write plaintext to a staging file first and embed the cover *before*
+    -- renaming to `target`, so KOReader's CoverBrowser never scans an uncovered
+    -- intermediate file and caches `has_cover = nil` for it.
+    local staged = target .. ".staged"
+    local out = io.open(staged, "wb")
     if not out then
         os.remove(tmp)
         return { error = "خطا در نوشتن " .. target }
@@ -230,12 +242,17 @@ local function fetchAndDecrypt(item, target, opts)
     out:close()
     os.remove(tmp)
 
-    -- 6. the cover, inside the book.  Last, and after the file is whole: a book
-    -- whose cover cannot be added is still the book.  `Epub.addCover` writes to a
-    -- temp and renames, so it cannot leave half an archive behind either.
+    -- 6. the cover, inside the book.  Runs on `staged` before publish; if cover
+    -- embedding fails, the intact epub is still published without a cover.
     local cover_note
     if ext == "epub" and not opts.no_cover then
-        cover_note = addCover(target, item, opts)
+        cover_note = addCover(staged, item, opts)
+    end
+
+    local moved, merr = os.rename(staged, target)
+    if not moved then
+        os.remove(staged)
+        return { error = "خطا در ذخیره‌ی فایل: " .. tostring(merr) }
     end
 
     return { path = target, bytes = #plain, ext = ext, container = container,
@@ -376,6 +393,11 @@ function M.run(plugin, item, opts)
             end
             logger.dbg("download: ok", res.bytes, "bytes ->", res.path,
                        "cover:", tostring(res.cover))
+            -- Drop any stale CoverBrowser metadata/cover entry if this file
+            -- replaced an earlier download without a cover.
+            if res.path then
+                UIManager:broadcastEvent(Event:new("InvalidateMetadataCache", res.path))
+            end
             if opts.on_done then opts.on_done(res) return end
             M.afterDownload(plugin, item, res, opts)
         end,
