@@ -184,6 +184,14 @@ function M.request(options)
         return { error = msg, elapsed = elapsed, url = url }
     end
 
+    -- LuaSocket's `http.request` returns `(nil, err)` on network failure
+    -- (timeout, DNS, refused, TLS) without raising; curl stub returns code 0.
+    if not body or (type(code) == "number" and code == 0) then
+        local msg = (not body and tostring(code or "network error")) or "connection failed"
+        logger.err("api: request failed after", elapsed, "s —", msg)
+        return { error = msg, elapsed = elapsed, url = url }
+    end
+
     -- Not `options.sink and nil or table.concat(body_table)`: that parses as
     -- `(sink and nil) or concat(...)`, so with a sink it fell through to the
     -- empty table and `text` became "" — a cover that had just written 319588
@@ -220,9 +228,22 @@ function M.postJSON(base, path, body, session, timeout)
         body = text,
         timeout = timeout,
     })
-    if r.error then return nil, r.error end
-    local decoded = JSON.decode(r.body or "{}")
-    if type(decoded) ~= "table" then return nil, "bad JSON from " .. path end
+    if r.error then return nil, r.error, r end
+    local ok, decoded = pcall(JSON.decode, r.body or "")
+    if r.status == 401 then
+        local msg = (ok and type(decoded) == "table" and (decoded.message or decoded.errorMessage))
+            or "نشست منقضی شده (401)"
+        return nil, msg, r
+    end
+    if not ok or type(decoded) ~= "table" then
+        if type(r.status) == "number" and (r.status < 200 or r.status >= 300) then
+            return nil, ("HTTP %d from %s"):format(r.status, path), r
+        end
+        return nil, "bad JSON from " .. path, r
+    end
+    if type(r.status) == "number" and r.status >= 500 then
+        return nil, decoded.message or decoded.errorMessage or ("HTTP %d from %s"):format(r.status, path), r
+    end
     return decoded, nil, r
 end
 
@@ -234,14 +255,40 @@ function M.getJSON(base, path, query, session, timeout, extra)
         headers = headers_for(session, extra),
         timeout = timeout,
     })
-    if r.error then return nil, r.error end
-    local decoded = JSON.decode(r.body or "null")
+    if r.error then return nil, r.error, r end
+    local ok, decoded = pcall(JSON.decode, r.body or "null")
+    if r.status == 401 then
+        local msg = (ok and type(decoded) == "table" and (decoded.message or decoded.errorMessage))
+            or "نشست منقضی شده (401)"
+        return nil, msg, r
+    end
+    if not ok then
+        if type(r.status) == "number" and (r.status < 200 or r.status >= 300) then
+            return nil, ("HTTP %d from %s"):format(r.status, path), r
+        end
+        return nil, "bad JSON from " .. path, r
+    end
     if decoded == nil then
+        if type(r.status) == "number" and (r.status < 200 or r.status >= 300) then
+            return nil, ("HTTP %d from %s"):format(r.status, path), r
+        end
         -- `/v2/everything` answers the literal `null` when `filters` is not the
         -- whole object, or when trackingData is missing.  Say which.
-        return nil, ("empty reply from %s"):format(path)
+        return nil, ("empty reply from %s"):format(path), r
+    end
+    if type(r.status) == "number" and r.status >= 500 then
+        local msg = (type(decoded) == "table" and (decoded.message or decoded.errorMessage))
+            or ("HTTP %d from %s"):format(r.status, path)
+        return nil, msg, r
     end
     return decoded, nil, r
+end
+
+--- True when the server rejected the session (HTTP 401).
+function M.isUnauthorized(r, o)
+    if type(r) == "table" and r.status == 401 then return true end
+    if type(o) == "table" and (o.status == 401 or o.statusCode == 401) then return true end
+    return false
 end
 
 --------------------------------------------------------------- auth
@@ -461,10 +508,10 @@ function M.orderBook(session, book_id, order_type, timeout)
         type = order_type or M.ORDER.BORROW,
         session = "",
     }
-    local o, err = M.postJSON(M.GW, "/mybook/v2/order/book", body, session, timeout or 40)
-    if not o then return nil, err end
+    local o, err, r = M.postJSON(M.GW, "/mybook/v2/order/book", body, session, timeout or 40)
+    if not o then return nil, err, r end
     if o.error or o.status == 1 then
-        return nil, o.message or o.errorMessage or ("order failed (%s)"):format(tostring(o.status))
+        return nil, o.message or o.errorMessage or ("order failed (%s)"):format(tostring(o.status)), r
     end
 
     -- indexData rides in the status-14 systemNotification's additionalData.
@@ -527,6 +574,10 @@ function M.downloadTo(url, path, timeout)
     if r.error then
         os.remove(path)
         return { error = r.error, bytes = bytes }
+    end
+    if type(r.status) ~= "number" or r.status < 200 or r.status >= 300 then
+        os.remove(path)
+        return { error = "HTTP " .. tostring(r.status), bytes = bytes, status = r.status }
     end
     return { bytes = bytes, status = r.status }
 end

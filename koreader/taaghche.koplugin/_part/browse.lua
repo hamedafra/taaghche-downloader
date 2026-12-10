@@ -33,7 +33,11 @@ local logger = require("_core.log")
 
 local M = {}
 
-local state = { preset = nil, order = nil, next_offset = nil, last = nil }
+local state = { preset = nil }
+
+local function currentOrder()
+    return Config.get("browse_order")
+end
 
 function M.presets() return Api.BROWSE_PRESETS end
 
@@ -52,11 +56,9 @@ function M.run(plugin, key, offset)
         return
     end
     state.preset = key
-    if not offset then state.next_offset = nil end
 
     plugin:whenOnline(function()
         M.fetchPage(plugin, key, offset, function(page)
-            if page.nextOffset then state.next_offset = page.nextOffset end
             ListScreen.show(page, {
                 plugin = plugin,
                 title = preset.title,
@@ -64,7 +66,6 @@ function M.run(plugin, key, offset)
                     M.fetchPage(plugin, key, next_offset, on_page, on_error)
                 end,
                 empty_text = ("«%s» خالی است."):format(preset.title),
-                on_close = function() M.orderMenu(plugin) end,
             })
         end)
     end)
@@ -77,12 +78,11 @@ function M.fetchPage(plugin, key, offset, on_page, on_error)
         UI.err("دسته‌ی ناشناخته: " .. tostring(key))
         return
     end
+    local order = currentOrder()
     Async.cancellable(function()
-        return Api.browse(preset.filters, offset or state.next_offset,
-                          Config.get("browse_order") or state.order, 60)
+        return Api.browse(preset.filters, offset, order, 60)
     end, function(o)
         local page = List.fromBrowse(o)
-        if page.nextOffset then state.next_offset = page.nextOffset end
         logger.dbg("browse:", key, #page.items, "items,",
                    page.boxes and #page.boxes or 0, "boxes")
         on_page(page)
@@ -93,33 +93,36 @@ end
 
 --------------------------------------------------------------- order menu
 
---- Browse sorting.  Applied to the current preset and re-fetched from page one.
-function M.orderMenu(plugin)
+--- Browse sorting.  Persisted in Config and applied immediately when a preset
+--- is already active.
+function M.orderMenu(plugin, touch_menu)
     local sub = {}
     for id, label in pairs(Api.BROWSE_ORDER) do
         sub[#sub + 1] = { _id = id, _label = label }
     end
     table.sort(sub, function(a, b) return a._id < b._id end)
 
+    local function apply(order_id, label)
+        Config.set("browse_order", order_id)
+        if touch_menu and touch_menu.updateItems then touch_menu:updateItems() end
+        if state.preset then
+            M.run(plugin, state.preset)
+        else
+            UI.info("ترتیب دسته‌ها: " .. label, 2)
+        end
+    end
+
     local rows = {}
     rows[#rows + 1] = {
         text = "بدون ترتیب",
-        checked_func = function() return state.order == nil end,
-        callback = function()
-            state.order = nil
-            Config.set("browse_order", nil)
-            M.run(plugin, state.preset)
-        end,
+        checked_func = function() return currentOrder() == nil end,
+        callback = function() apply(nil, "بدون ترتیب") end,
     }
     for _, e in ipairs(sub) do
         rows[#rows + 1] = {
             text = e._label,
-            checked_func = function() return state.order == e._id end,
-            callback = function()
-                state.order = e._id
-                Config.set("browse_order", e._id)
-                M.run(plugin, state.preset)
-            end,
+            checked_func = function() return currentOrder() == e._id end,
+            callback = function() apply(e._id, e._label) end,
         }
     end
     return rows

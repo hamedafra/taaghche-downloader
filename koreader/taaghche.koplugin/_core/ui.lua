@@ -38,7 +38,8 @@ end
 --- A code point back to UTF-8, for the numeric entities (`&#8204;` is ZWNJ, and
 --- Persian text is full of them).
 local function utf8_char(cp)
-    cp = tonumber(cp) or 0
+    cp = tonumber(cp)
+    if not cp or cp < 0 or cp > 0x10FFFF then return "" end
     if cp < 0x80 then
         return string.char(cp)
     elseif cp < 0x800 then
@@ -49,14 +50,14 @@ local function utf8_char(cp)
                            0x80 + cp % 0x40)
     end
     return string.char(0xF0 + math.floor(cp / 0x40000),
-                       0x80 + math.floor(cp / 0xA000) % 0x40,
+                       0x80 + math.floor(cp / 0x1000) % 0x40,
                        0x80 + math.floor(cp / 0x40) % 0x40,
                        0x80 + cp % 0x40)
 end
 
 local ENTITIES = {
     nbsp = " ", amp = "&", lt = "<", gt = ">", quot = '"', apos = "'",
-    shy = "", Zwnj = "\u{200C}", Zwsp = " ", lrm = "", rlm = "",
+    shy = "", zwnj = "\u{200C}", zwsp = " ", lrm = "", rlm = "",
 }
 
 function M.stripHTML(s)
@@ -68,11 +69,14 @@ function M.stripHTML(s)
     s = s:gsub("<%s*[bB][rR]%s*/?>", "\n")
     s = s:gsub("</[pP]>%s*", "\n\n")
     s = s:gsub("<[^>]+>", "")
+    s = s:gsub("&#[xX]([%da-fA-F]+);", function(h) return utf8_char(tonumber(h, 16)) end)
     s = s:gsub("&#(%d+);", function(d) return utf8_char(d) end)
-    s = s:gsub("&(%a%w-);", function(name) return ENTITIES[name] or ("&" .. name .. ";") end)
+    s = s:gsub("&(%a%w-);", function(name)
+        return ENTITIES[name] or ENTITIES[name:lower()] or ("&" .. name .. ";")
+    end)
     s = s:gsub("[\r\t]", " ")
     s = s:gsub(" *\n *", "\n")
-    s = s:gsub("\n{3,}", "\n\n")
+    s = s:gsub("\n\n\n+", "\n\n")
     return s:gsub("^%s+", ""):gsub("%s+$", "")
 end
 
@@ -85,6 +89,7 @@ end
 
 --- Thousands separator, most significant group first.
 local function group(n)
+    if n < 0 then return "-" .. group(-n) end
     local s = tostring(math.floor(n))
     local parts = {}
     local i = #s

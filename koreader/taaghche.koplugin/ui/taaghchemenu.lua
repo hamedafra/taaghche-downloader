@@ -50,6 +50,7 @@ local NetworkMgr = require("ui/network/manager")
 local util = require("util")
 
 local BookRow = require("_core.book_row")
+local Config = require("_core.config")
 local Store = require("_core.store")
 local Async = require("_core.async")
 local logger = require("_core.log")
@@ -183,20 +184,25 @@ function M:_updateCoverItems()
 
     local perpage = self.perpage
     local current_page = self.page
-    local idx_offset = (current_page - 1) * perpage
-    local first_item = self.item_table[idx_offset + 1]
-    if not (first_item and first_item.book_id) then return end
-
+    if not (perpage and current_page) then return end
     local cover_h, cover_w = self._cached_cover_h, self._cached_cover_w
+    if not (cover_h and cover_w) then return end
+    local idx_offset = (current_page - 1) * perpage
+
+    -- A page on a box/landing screen can start with a section header row (no
+    -- `book_id`), so scan the whole visible page instead of bailing on row 1.
+    local first_book_id = nil
     for idx = 1, perpage do
         local item = self.item_table[idx_offset + idx]
         if item and item.book_id then
+            first_book_id = first_book_id or item.book_id
             item._is_cover_loaded = buildCoverUI(item, cover_w, cover_h)
         end
     end
+    if not first_book_id then return end
 
     -- 2. a digest of the page, so a redraw in place does not re-fetch
-    local digest = tostring(first_item.book_id) .. "_" .. tostring(perpage)
+    local digest = tostring(first_book_id) .. "_" .. tostring(perpage) .. "_" .. tostring(current_page)
     if digest == self._last_page_summary then return end
 
     if not NetworkMgr:isConnected() then
@@ -255,10 +261,14 @@ end
 --- title plus an author needs three.  One smaller size for the whole list buys
 --- the title a line of its own.
 function M:_fitFontToBookRows()
-    local first_item = self.item_table and self.item_table[1]
-    if not (first_item and first_item.book_row and self.item_dimen and self.font_size) then
+    if not (self.item_table and self.item_dimen and self.font_size) then
         return
     end
+    local has_book_row = false
+    for _, item in ipairs(self.item_table) do
+        if item.book_row then has_book_row = true; break end
+    end
+    if not has_book_row then return end
     local three_lines = TextBoxWidget:getFontSizeToFitHeight(self.item_dimen.h - 2 * self.linesize, 3)
     if three_lines < self.font_size then
         self.font_size = math.max(three_lines, 12, self.font_size - 8)
@@ -338,6 +348,7 @@ end
 function M:_recalculateDimen()
     if not self.list_per_page then
         self.list_per_page = self.show_cover and self:getCoverItemsPerPage()
+            or self.items_per_page or Config.get("per_page")
             or G_reader_settings:readSetting("items_per_page") or 10
     end
     if tonumber(self.perpage) ~= self.list_per_page then
@@ -376,6 +387,7 @@ end
 --- device without a touchscreen, the top of the page, every time a cover lands.
 function M:updateItems(select_number, no_recalculate_dimen)
     if select_number == nil then select_number = self:_focusedRow() end
+    self:_fitBookRows()
     if self.show_cover then self:_updateCoverItems() end
     return Menu.updateItems(self, select_number, no_recalculate_dimen)
 end

@@ -106,12 +106,34 @@ function M.cancellable(task, on_success, on_error, on_cancel, opts)
         UIManager:show(loading)
     end
 
-    local function deliver(fn, arg)
+    local function deliver(fn, ...)
         if loading then
             UIManager:close(loading)
             loading = nil
         end
-        if fn then fn(arg) end
+        if fn then fn(...) end
+    end
+
+    local function deliverResult(ok, res)
+        -- **A task that returns `{error = "…"}` has failed, whatever the child
+        -- said.**  Every endpoint wrapper here returns that shape instead of
+        -- raising, so without this check a failed login is delivered to
+        -- `on_success` as `info = {error = "…"}` — `info.session` is nil, the
+        -- session is stored as nil, "logged in" is announced, and the caller's
+        -- resume runs straight back into the login.  Pass the full `res` table
+        -- as the second arg so callers can still inspect structured fields
+        -- (`payment_url`, `auth_expired`).
+        if ok then
+            if type(res) == "table" and res.error then
+                logger.err("async: task reported an error —", tostring(res.error))
+                deliver(on_error, res.error, res)
+            else
+                deliver(on_success, res)
+            end
+        else
+            logger.err("async: task raised —", tostring(res))
+            deliver(on_error, res)
+        end
     end
 
     Trapper:wrap(function()
@@ -143,7 +165,7 @@ function M.cancellable(task, on_success, on_error, on_cancel, opts)
                 logger.warn("async: fork failed — running in-process")
                 UIManager:forceRePaint()
                 local ok, res = pcall(task)
-                if ok then deliver(on_success, res) else deliver(on_error, res) end
+                deliverResult(ok, res)
             end
             return
         end
@@ -155,25 +177,7 @@ function M.cancellable(task, on_success, on_error, on_cancel, opts)
             return
         end
 
-        -- **A task that returns `{error = "…"}` has failed, whatever the child
-        -- said.**  Every endpoint wrapper here returns that shape instead of
-        -- raising, so without this check a failed login is delivered to
-        -- `on_success` as `info = {error = "…"}` — `info.session` is nil, the
-        -- session is stored as nil, "logged in" is announced, and the caller's
-        -- resume runs straight back into the login.  On the device that was a
-        -- loop of 122 failed logins, each one logging `login: ok, account nil`.
-        if envelope.ok then
-            local res = envelope.res
-            if type(res) == "table" and res.error then
-                logger.err("async: task reported an error —", tostring(res.error))
-                deliver(on_error, res.error)
-            else
-                deliver(on_success, res)
-            end
-        else
-            logger.err("async: task raised —", tostring(envelope.res))
-            deliver(on_error, envelope.res)
-        end
+        deliverResult(envelope.ok, envelope.res)
     end)
 end
 

@@ -113,8 +113,13 @@ local function fetchAndDecrypt(item, target, opts)
         return { error = "وارد نشده‌اید" }
     end
 
-    local order, err = Api.orderBook(session, item.id, opts.order_type, 120)
-    if not order then return { error = "order/book: " .. tostring(err) } end
+    local order, err, resp = Api.orderBook(session, item.id, opts.order_type, 120)
+    if not order then
+        if Api.isUnauthorized(resp) then
+            return { error = err or "نشست منقضی شده", auth_expired = true }
+        end
+        return { error = "order/book: " .. tostring(err) }
+    end
     if not order.download_url then
         -- A Full order for a book the account does not own answers with a
         -- payment URL and nothing else — there is no file to fetch.  Carried
@@ -129,8 +134,12 @@ local function fetchAndDecrypt(item, target, opts)
 
     local preview = (order.order_type == Api.ORDER.PREVIEW)
     local ext = EXT[order.type] or "epub"
-
     local tmp = target .. M.TEMP_SUFFIX
+    -- Adjust final target extension to match what the server actually returned
+    -- (e.g. a PDF rendition when `item.has_epub` wasn't set or epub was absent).
+    if target:match("%.[^/%.]+$") ~= ("." .. ext) then
+        target = target:gsub("%.[^/%.]+$", "." .. ext)
+    end
 
     -- 2. indexData → keystr, before spending the bandwidth
     local keystr
@@ -139,7 +148,11 @@ local function fetchAndDecrypt(item, target, opts)
         if not record then
             return { error = "indexData غیرقابل‌دیکود (" .. #order.index_data .. " کاراکتر)" }
         end
-        keystr = tq.keystr_from_record(record)
+        local key_err
+        keystr, key_err = tq.keystr_from_record(record)
+        if not keystr then
+            return { error = "استخراج کلید ناموفق: " .. tostring(key_err) }
+        end
         logger.dbg("download: keystr", tq.hex(keystr))
     elseif not preview then
         -- Always means the same thing: the session was minted by
@@ -168,14 +181,18 @@ local function fetchAndDecrypt(item, target, opts)
     f:close()
 
     -- **Sniff before decoding.**  A sealed container is opaque bytes; a plaintext
-    -- epub opens with the zip local-file header.  Guessing from the order type
-    -- would be wrong for a sample the server hands over unencrypted, and running
-    -- AES over a zip produces garbage that still has the right length often
-    -- enough to slip past the check below.
+    -- epub opens with the zip local-file header and a PDF opens with `%PDF-`.
+    -- Guessing from the order type would be wrong for a sample the server hands
+    -- over unencrypted, and passing sealed bytes through when `keystr` is nil
+    -- would write ciphertext to disk as a book.
+    local is_plain = (data:sub(1, 4) == "PK\x03\x04") or (data:sub(1, 5) == "%PDF-")
     local plain, derr
-    if not keystr or data:sub(1, 4) == "PK\x03\x04" then
+    if is_plain then
         logger.dbg("download: plaintext — nothing to decrypt")
         plain = data
+    elseif not keystr then
+        os.remove(tmp)
+        return { error = "فایل رمزنگاری شده است و کلید رمزگشایی دریافت نشد." }
     else
         plain, derr = tq.decode_container(data, keystr)
         if not plain then
@@ -362,8 +379,22 @@ function M.run(plugin, item, opts)
             if opts.on_done then opts.on_done(res) return end
             M.afterDownload(plugin, item, res, opts)
         end,
-        function(err)
+        function(err, res)
             if stop_progress then stop_progress() end
+            if type(res) == "table" and res.auth_expired and not opts._retried_auth and plugin and plugin.onNeedLogin then
+                Config.clearSession()
+                local retry_opts = {}
+                for k, v in pairs(opts) do retry_opts[k] = v end
+                retry_opts._retried_auth = true
+                plugin:onNeedLogin(function()
+                    M.run(plugin, item, retry_opts)
+                end)
+                return
+            end
+            if type(res) == "table" and res.payment_url and res.payment_url ~= "" then
+                M.notOwnedError(item, res)
+                return
+            end
             M.errorMessage("دانلود ناموفق: " .. tostring(err))
         end,
         function()
@@ -379,8 +410,12 @@ end
 --@param opts table ask_before_open false forces it open, as a sample does
 function M.afterDownload(plugin, item, res, opts)
     local ConfirmBox = require("ui/widget/confirmbox")
-    local ask = (opts and opts.ask_before_open ~= nil) and opts.ask_before_open
-                or Config.get("ask_before_open")
+    local ask
+    if opts and opts.ask_before_open ~= nil then
+        ask = opts.ask_before_open
+    else
+        ask = Config.get("ask_before_open")
+    end
     if not ask then
         if ReaderUI then ReaderUI:showReader(res.path) end
         return

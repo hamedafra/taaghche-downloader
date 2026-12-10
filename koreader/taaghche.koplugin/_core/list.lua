@@ -49,7 +49,9 @@ end
 
 local function num_or_nil(v)
     if type(v) == "number" then return v end
-    if type(v) == "string" and v:match("^%-?%d+$") then return tonumber(v) end
+    if type(v) == "string" and (v:match("^%-?%d+$") or v:match("^%-?%d+%.%d+$")) then
+        return tonumber(v)
+    end
     return nil
 end
 

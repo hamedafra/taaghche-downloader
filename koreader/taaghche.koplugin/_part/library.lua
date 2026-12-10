@@ -65,53 +65,70 @@ function M.current() return state.tab end
 --@param start number the GetMyLibrary offset
 --@param on_page function(page)
 --@param on_error function(err)|nil
-function M.fetchPage(plugin, tab, start, on_page, on_error)
+function M.fetchPage(plugin, tab, start, on_page, on_error, retried_auth)
     local session = Config.getSession()
     if not session then
-        plugin:onNeedLogin(function() M.fetchPage(plugin, tab, start, on_page, on_error) end)
+        plugin:onNeedLogin(function() M.fetchPage(plugin, tab, start, on_page, on_error, true) end)
         return
     end
 
     Async.cancellable(function()
-        local o, err = Api.myLibrary(session, start, PAGE, tab, 60)
-        if not o then return { error = err } end
-        return o
-    end, function(o)
-        if o.error then
-            if on_error then on_error(o.error) else UI.err("کتابخانه: " .. tostring(o.error)) end
-            return
+        local o, err, resp = Api.myLibrary(session, start, PAGE, tab, 60)
+        if not o then
+            if Api.isUnauthorized(resp) then
+                return { error = err or "نشست منقضی شده", auth_expired = true }
+            end
+            return { error = err }
         end
 
         local rows = o.books or {}
         local ids = {}
-        for _, row in ipairs(rows) do ids[#ids + 1] = row.book or row.id or row.bookId end
-        logger.dbg("library:", tab.key, #ids, "books from", start)
-
-        if #ids == 0 then
-            return on_page({ items = {}, hasMore = false })
+        local status_by_id = {}
+        for _, row in ipairs(rows) do
+            local id = row.book or row.id or row.bookId
+            if id then
+                ids[#ids + 1] = id
+                if row.status then status_by_id[tostring(id)] = row.status end
+            end
         end
 
-        -- one request for the whole page, not one per book
-        local books, err = Api.bookList(ids, 60)
+        if #ids == 0 then
+            return { items = {}, hasMore = false }
+        end
+
+        -- Fetch full book metadata inside the child process so the UI stays
+        -- responsive and cancellable during the 24-book batch request.
+        local books, berr = Api.bookList(ids, 60)
         if not books then
-            if on_error then on_error(err) else UI.err("کتابخانه: " .. tostring(err)) end
-            return
+            return { error = berr }
         end
 
         local items = {}
-        for i, raw in ipairs(books) do
+        for _, raw in ipairs(books) do
             local it = List.normalize(raw, "library")
             if it then
-                -- the status lives on the library row, not on the book
-                local row = rows[i]
-                if row and row.status then it.status = row.status end
+                local st = status_by_id[tostring(it.id)]
+                if st then it.status = st end
                 items[#items + 1] = it
             end
         end
-        on_page({ items = items, hasMore = #ids >= PAGE,
-                  nextOffset = (#ids >= PAGE) and (start + PAGE) or nil })
-    end, on_error or function(err)
-        UI.err("کتابخانه ناموفق: " .. tostring(err))
+        return {
+            items = items,
+            hasMore = #ids >= PAGE,
+            nextOffset = (#ids >= PAGE) and (start + PAGE) or nil,
+        }
+    end, function(page)
+        logger.dbg("library:", tab.key, #(page.items or {}), "books from", start)
+        on_page(page)
+    end, function(err, res)
+        if type(res) == "table" and res.auth_expired and not retried_auth and plugin and plugin.onNeedLogin then
+            Config.clearSession()
+            plugin:onNeedLogin(function()
+                M.fetchPage(plugin, tab, start, on_page, on_error, true)
+            end)
+            return
+        end
+        if on_error then on_error(err) else UI.err("کتابخانه ناموفق: " .. tostring(err)) end
     end, nil, "در حال دریافت کتابخانه…")
 end
 

@@ -249,8 +249,10 @@ end
 function BookDetailsDialog:_fileSize(book)
     local ftype, size = Offer.fullFile(book)
     if not size then return nil end
-    if size >= 1024 * 1024 then return ("%.1f مگابایت"):format(size / (1024 * 1024)) end
-    return ("%d کیلوبایت"):format(math.floor(size / 1024))
+    if size >= 1024 * 1024 then
+        return UI.faDigits(("%.1f"):format(size / (1024 * 1024))) .. " مگابایت"
+    end
+    return UI.faDigits(math.floor(size / 1024)) .. " کیلوبایت"
 end
 
 --- The metadata lines under the author, in the order they appear.
@@ -271,7 +273,7 @@ function BookDetailsDialog:_generateMetaLines()
     end
     if type(book.rating) == "number" and book.rating > 0 then
         local counts = book.rate_counts
-        tech[#tech + 1] = "\u{2605}\u{00A0}" .. ("%.1f"):format(book.rating)
+        tech[#tech + 1] = "\u{2605}\u{00A0}" .. UI.faDigits(("%.1f"):format(book.rating))
             .. (counts and counts > 0 and (" (" .. UI.faDigits(counts) .. ")") or "")
     end
     if book.audio then
@@ -283,7 +285,9 @@ function BookDetailsDialog:_generateMetaLines()
     end
     if book.size then tech[#tech + 1] = book.size end
     if book.format and book.format ~= "" then tech[#tech + 1] = book.format end
-    if #tech > 0 then meta_lines[#meta_lines + 1] = table.concat(tech, " · ") end
+    -- RLM isolates mixed RTL/LTR chunks (Persian pages/size vs Latin EPUB/PDF)
+    -- so bidi reordering does not scramble numbers across separators.
+    if #tech > 0 then meta_lines[#meta_lines + 1] = "\u{200F}" .. table.concat(tech, "\u{200F} · \u{200F}") end
 
     return meta_lines
 end
@@ -510,7 +514,16 @@ function BookDetailsDialog:onOfferClick(offer)
     end
 
     UIManager:close(self)
-    Download.run(self.plugin, self.item, {
+    local dl_item = {
+        id = self.book.id,
+        title = self.book.title,
+        author = self.book.author,
+        cover = self.book.cover,
+        has_epub = (self.api_book and self.api_book.hasEpub) or (self.item and self.item.has_epub),
+        has_pdf = (self.api_book and self.api_book.hasPdf) or (self.item and self.item.has_pdf),
+        raw = self.api_book or (self.item and self.item.raw),
+    }
+    Download.run(self.plugin, dl_item, {
         order_type = offer.order_type,
         files = self.book.files,
         want_type = want_type,
@@ -1032,7 +1045,7 @@ function BookDetailsDialog:_buildHtmlSection(divider_text, raw_html)
     local section_group = VerticalGroup:new{ align = "left" }
     local engine_css = [[
         @page { margin: 0; }
-        body { margin: 0; padding: 0 12px 0 0; font-family: sans-serif; text-align: right; line-height: 1.5; }
+        body { margin: 0; padding: 0 12px 0 0; font-family: sans-serif; direction: rtl; text-align: right; line-height: 1.5; }
         p, div { margin: 0; margin-bottom: 0.5em; }
         b, strong, h1, h2, h3, h4, h5, h6 { font-weight: normal; }
         a { text-decoration: none; }
@@ -1134,9 +1147,9 @@ function M.open(plugin, item, ctx, force)
     end, nil, "در حال دریافت مشخصات…")
 end
 
---- Paint it.
+--- Paint it.  Cover fetching stays asynchronous inside `_buildCoverComponent`
+--- so opening the dialog never blocks the UI loop.
 function M.show(plugin, item, details, ctx)
-    Store.cover(item.id, item.cover)
     local dialog = BookDetailsDialog:new{
         item = item,
         raw_details = details,

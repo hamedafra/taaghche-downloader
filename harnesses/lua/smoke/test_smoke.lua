@@ -1138,6 +1138,204 @@ do
     Config.set("download_dir", nil)
 end
 
+section("audit regressions")
+do
+    local Async = require("_core.async")
+    local Epub = require("_core.epub")
+    local Download = require("_core.download")
+    local ListScreen = require("_part.listscreen")
+    local TaaghcheMenu = require("ui/taaghchemenu")
+    local Browse = require("_part.browse")
+    local BookPart = require("_part.bookdetails")
+    local tq = require("_core.crypto.taaghche")
+    local Trapper = require("ui/trapper")
+    local UIManager = require("ui/uimanager")
+    local ReaderUI = require("apps/reader/readerui")
+    local http = require("socket.http")
+
+    -- 1. Api.request handles LuaSocket (nil, err), non-JSON 502, 401, and downloadTo 404
+    local real_req = http.request
+    http.request = function() return nil, "timeout" end
+    local r_net = Api.request({ url = "https://example.test/x" })
+    ok("Api.request captures LuaSocket (nil, err)", r_net.error == "timeout", tostring(r_net.error))
+
+    http.request = function(t)
+        if t.sink then t.sink("<html>502 Bad Gateway</html>") end
+        return 1, 502, {}, "HTTP/1.1 502 Bad Gateway"
+    end
+    local j502, err502 = Api.postJSON("https://example.test", "/p", { a = 1 })
+    ok("postJSON does not crash on HTML 502", j502 == nil and tostring(err502):find("502") ~= nil, tostring(err502))
+
+    http.request = function(t)
+        if t.sink then t.sink('{"message":"token expired"}') end
+        return 1, 401, {}, "HTTP/1.1 401 Unauthorized"
+    end
+    local j401, err401, r401 = Api.postJSON("https://example.test", "/p", {})
+    ok("postJSON reports 401 with response", j401 == nil and Api.isUnauthorized(r401), tostring(err401))
+
+    http.request = function(t)
+        if t.sink then t.sink("<html>Not Found</html>") end
+        return 1, 404, {}, "HTTP/1.1 404 Not Found"
+    end
+    local dl404_path = "/tmp/tq_smoke_404.jpg"
+    local r404 = Api.downloadTo("https://example.test/missing.jpg", dl404_path)
+    ok("downloadTo rejects HTTP 404", r404.error ~= nil and lfs.attributes(dl404_path) == nil, tostring(r404.error))
+    http.request = real_req
+
+    -- 2. Async.cancellable preserves structured error payload (payment_url) and checks fork-failure fallback
+    local got_err, got_res
+    Async.cancellable(function()
+        return { error = "not owned", payment_url = "https://taaghche.com/pay/1" }
+    end, nil, function(e, res) got_err, got_res = e, res end, nil, "…")
+    coroutine.resume(Trapper.co, true)
+    ok("Async passes full error table as 2nd arg",
+       got_err == "not owned" and got_res and got_res.payment_url == "https://taaghche.com/pay/1",
+       tostring(got_res and got_res.payment_url))
+
+    local real_sub = Trapper.dismissableRunInSubprocess
+    local real_nt = UIManager.nextTick
+    UIManager.nextTick = function() end
+    Trapper.dismissableRunInSubprocess = function() return false end
+    local fb_which
+    Async.cancellable(function() return { error = "boom" } end,
+        function() fb_which = "success" end,
+        function(e) fb_which = "error:" .. tostring(e) end, nil, "…")
+    UIManager.nextTick = real_nt
+    Trapper.dismissableRunInSubprocess = real_sub
+    ok("Async fork-failure fallback checks res.error", fb_which == "error:boom", tostring(fb_which))
+
+    -- 3. Download.afterDownload honors opts.ask_before_open = false
+    Config.set("ask_before_open", true)
+    local opened_path
+    local real_show_reader = ReaderUI.showReader
+    ReaderUI.showReader = function(_, p) opened_path = p end
+    Download.afterDownload({}, { title = "نمونه" }, { path = "/tmp/sample.epub", bytes = 10 },
+                           { ask_before_open = false })
+    ReaderUI.showReader = real_show_reader
+    ok("afterDownload honors ask_before_open=false", opened_path == "/tmp/sample.epub", tostring(opened_path))
+
+    -- 4. Epub XML escaping, % in title, OEBPS relative href, non-empty guide, PNG coverPage
+    local sub_opf = [[<?xml version="1.0"?><package><metadata></metadata><manifest></manifest><spine><itemref idref="c1"/></spine><guide><reference type="toc" href="toc.xhtml"/></guide></package>]]
+    local p_opf, p_err = Epub.patchOPF(sub_opf, "OEBPS/content.opf", "image/png", 'کتاب ۱۰۰% "عالی" & <خوب>', "png")
+    ok("patchOPF handles %, &, <, quotes and non-empty guide", p_opf ~= nil, tostring(p_err))
+    if p_opf then
+        ok("OPF href is relative to OPF dir (no OEBPS/ prefix)",
+           p_opf:find('href="tq-cover.png"', 1, true) ~= nil and p_opf:find("OEBPS/tq-cover", 1, true) == nil)
+        ok("OPF does not duplicate <guide>",
+           select(2, p_opf:gsub("<guide>", "")) == 1, p_opf)
+        ok("OPF escapes XML entities in title",
+           p_opf:find("&amp;", 1, true) ~= nil and p_opf:find("&quot;", 1, true) ~= nil)
+    end
+    local png_page = Epub.coverPage('A & "B"', "png")
+    ok("coverPage uses png extension and escapes title",
+       png_page:find('src="tq-cover.png"', 1, true) ~= nil and png_page:find("A &amp; &quot;B&quot;", 1, true) ~= nil)
+
+    -- 5. Store.clearAll on missing dir and Store.getDetails(id, true)
+    local saved_cover_dir = Store.COVER_DIR
+    Store.COVER_DIR = "/tmp/tq_smoke_nonexistent_dir_xyz"
+    local ok_clr = pcall(Store.clearAll, "cover")
+    Store.COVER_DIR = saved_cover_dir
+    ok("Store.clearAll survives missing directory", ok_clr)
+    Store.saveDetails(987654, { book = { id = 987654 } })
+    ok("Store.getDetails(id, true) ignores cache", Store.getDetails(987654, true) == nil)
+    os.remove(Store.CACHE_DIR .. "/book_987654.json")
+
+    -- 6. UI.stripHTML 4-byte UTF-8, lowercase &zwnj;, hex entity, triple newlines, negative groupDigits
+    ok("4-byte UTF-8 entity decodes properly", UI.stripHTML("&#128214;") == "\u{1F4D6}", UI.stripHTML("&#128214;"))
+    ok("lowercase &zwnj; decodes", UI.stripHTML("می&zwnj;شود") == "می\u{200C}شود", UI.stripHTML("می&zwnj;شود"))
+    ok("hex entity decodes", UI.stripHTML("می&#x200C;شود") == "می\u{200C}شود", UI.stripHTML("می&#x200C;شود"))
+    ok("triple+ newlines collapse to double", UI.stripHTML("a\n\n\n\nb") == "a\n\nb", UI.stripHTML("a\n\n\n\nb"))
+    ok("negative groupDigits", UI.groupDigits(-12345) == "-12٬345", UI.groupDigits(-12345))
+
+    -- 7. List.normalize decimal string rating
+    local dec_item = List.normalize({ id = 77, title = "x", rating = "4.5" }, "search")
+    ok("List.normalize parses decimal string rating", dec_item.rating == 4.5, tostring(dec_item.rating))
+
+    -- 8. ListScreen respects Config show_cover and per_page
+    Config.set("show_cover", false)
+    Config.set("per_page", 25)
+    local ls_menu = ListScreen.show({ items = { List.normalize({ id = 1, title = "تست" }, "search") } }, {
+        plugin = { onOpenBook = function() end }, title = "تست",
+    })
+    ok("ListScreen respects Config.show_cover=false", ls_menu.show_cover == false)
+    ok("ListScreen respects Config.per_page", ls_menu.items_per_page == 25, tostring(ls_menu.items_per_page))
+    Config.set("show_cover", true)
+    Config.set("per_page", 20)
+
+    -- 9. TaaghcheMenu covers on box-header page & _fitBookRows on page 2
+    local box_menu = TaaghcheMenu:new{
+        show_cover = true,
+        inner_dimen = { w = 758, h = 1024 },
+        item_dimen = { w = 758, h = 100 },
+        perpage = 2,
+        page = 1,
+        font_size = 20,
+        linesize = 4,
+        item_table = {
+            { text = "\u{FFF1}\u{FFF2}بخش اول\u{FFF3}" },
+            { book_id = 55, hash = "55", cover = "https://example.test/55.jpg",
+              book_row = { title = "کتاب اول", author = "نویسنده ۱", details = "" } },
+            { book_id = 56, hash = "56", cover = "https://example.test/56.jpg",
+              book_row = { title = "کتاب دوم", author = "نویسنده ۲", details = "" } },
+        },
+    }
+    box_menu:_recalculateDimen()
+    box_menu.perpage = 2
+    box_menu.page = 1
+    box_menu:_updateCoverItems()
+    ok("box-header page still builds cover for book row", box_menu.item_table[2].state ~= nil)
+    box_menu.page = 2
+    box_menu:updateItems(1, true)
+    ok("updateItems fits book rows on page 2", type(box_menu.item_table[3].bidi_wrap_func) == "function")
+
+    -- 10. Browse.orderMenu works before any preset is opened and reflects Config
+    Config.set("browse_order", 5)
+    local order_rows = Browse.orderMenu({}, nil)
+    local checked_5 = false
+    for _, r in ipairs(order_rows) do
+        if r.text == Api.BROWSE_ORDER[5] and r.checked_func() then checked_5 = true end
+    end
+    ok("Browse.orderMenu reads persisted browse_order", checked_5)
+    local ok_ord = pcall(order_rows[1].callback)
+    ok("Browse.orderMenu callback safe with no active preset", ok_ord and Config.get("browse_order") == nil)
+
+    -- 11. settingsMenu has no text-less separator row
+    local Plugin = dofile("../../../koreader/taaghche.koplugin/main.lua")
+    local inst = Plugin:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    local m_items = {}
+    inst:addToMainMenu(m_items)
+    local settings_entry
+    for _, e in ipairs(m_items.taaghche.sub_item_table) do
+        if e.text == "تنظیمات" then settings_entry = e end
+    end
+    local s_rows = settings_entry.sub_item_table_func(nil)
+    local all_labeled = true
+    for _, r in ipairs(s_rows) do if not r.text then all_labeled = false end end
+    ok("settingsMenu has no bare text-less separator row", all_labeled)
+
+    -- 12. BookDetailsDialog CSS has direction: rtl and M.show does not block on Store.cover
+    local det_dlg = BookPart.BookDetailsDialog:new{
+        item = List.normalize({ id = 700, title = "تست" }, "search"),
+        raw_details = { book = { id = 700, type = "Text", title = "تست", description = "<p>متن فارسی.</p>" } },
+        plugin = { ui = {} }, ctx = {},
+    }
+    ok("BookDetailsDialog description CSS sets direction: rtl",
+       det_dlg.scrollable_html and tostring(det_dlg.scrollable_html.css):find("direction:%s*rtl") ~= nil)
+    local real_store_cover = Store.cover
+    local blocked_cover = false
+    Store.cover = function() blocked_cover = true end
+    BookPart.show({ ui = {} }, List.normalize({ id = 701, title = "تست" }, "search"),
+                  { book = { id = 701, type = "Text", title = "تست" } }, {})
+    Store.cover = real_store_cover
+    ok("BookPart.show does not block on synchronous Store.cover", not blocked_cover)
+
+    -- 13. taaghche crypto guards malformed inputs
+    local ks_bad, ks_err = tq.keystr_from_record("short")
+    ok("keystr_from_record returns nil+err on short record", ks_bad == nil and ks_err ~= nil)
+    local dw_bad, dw_err = tq.decode_wire("not16", string.rep("k", 16))
+    ok("decode_wire returns nil+err on bad length", dw_bad == nil and dw_err ~= nil)
+end
+
 --------------------------------------------------------------- live checks
 
 if only_local then

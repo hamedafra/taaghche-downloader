@@ -98,42 +98,63 @@ M.hex = hexs
 --- Stage 1: indexData (152-char base64) -> 108-byte record material.
 function M.record_from_blob(blob, build)
     build = build or M.BUILDS[M.DEFAULT_BUILD]
+    if type(blob) ~= "string" then return nil, "blob must be a string" end
     local raw = b64.decode(blob:gsub("%s", ""))
     if #raw == 0 or #raw % 16 ~= 0 then
         return nil, ("blob decodes to %d bytes (not a multiple of 16)"):format(#raw)
     end
-    return aes.pkcs7_unpad(aes.cbc_decrypt(build.reckey, build.reciv, raw))
+    local dec, err = aes.cbc_decrypt(build.reckey, build.reciv, raw)
+    if not dec then return nil, err or "CBC decrypt failed" end
+    return aes.pkcs7_unpad(dec)
 end
 
 --- Split the record into struct28 | key2 | data1.
 function M.keyparts(record)
-    if #record < 108 then return nil, ("record is %d bytes, expected >= 108"):format(#record) end
+    if type(record) ~= "string" or #record < 108 then
+        return nil, ("record is %s bytes, expected >= 108"):format(
+            tostring(type(record) == "string" and #record or type(record)))
+    end
     return record:sub(1, 28), record:sub(29, 44), record:sub(93, 108)
 end
 
 --- Stage 2: record material -> the 16-byte keystr (the container's AES key).
 function M.keystr_from_record(record, build)
     build = build or M.BUILDS[M.DEFAULT_BUILD]
-    local _, key2, data1 = M.keyparts(record)
+    local struct28, key2, data1 = M.keyparts(record)
+    if not struct28 then return nil, key2 end
     local iv = build.iv1504
-    local cand1 = aes.cbc_decrypt(build.h1:sub(1, 16), iv, data1)
+    local cand1, err1 = aes.cbc_decrypt(build.h1:sub(1, 16), iv, data1)
+    if not cand1 then return nil, err1 or "stage 2a CBC decrypt failed" end
     return aes.cbc_decrypt(key2, iv, cand1)
 end
 
 --- Stage 3a: the **wire** container — what `order/book`'s downloadUrl serves.
 --- AES-128-ECB-Dec then PKCS#7, and nothing else.  Epubs and PDFs alike.
 function M.decode_wire(data, keystr)
-    return aes.pkcs7_unpad(aes.ecb_decrypt(keystr, data))
+    if type(data) ~= "string" or #data == 0 or #data % 16 ~= 0 then
+        return nil, ("wire container length %s is not a multiple of 16"):format(
+            tostring(type(data) == "string" and #data or type(data)))
+    end
+    local dec, err = aes.ecb_decrypt(keystr, data)
+    if not dec then return nil, err or "ECB decrypt failed" end
+    return aes.pkcs7_unpad(dec)
 end
 
 --- Stage 3b: the **app-cache** container — `<id>_3.epub` as the app stores it.
 --- The same bytes XOR'd with the ChaCha20 keystream, then the same ECB pass.
 --- XOR is an involution, so one keystream pass goes both ways.
 function M.decode_cache(data, keystr, build)
+    if type(data) ~= "string" or #data == 0 or #data % 16 ~= 0 then
+        return nil, ("cache container length %s is not a multiple of 16"):format(
+            tostring(type(data) == "string" and #data or type(data)))
+    end
     build = build or M.BUILDS[M.DEFAULT_BUILD]
     local ks = build.ks
-    local mid = chacha.xor(ks:sub(1, 32), ks:sub(41, 48), data)
-    return aes.pkcs7_unpad(aes.ecb_decrypt(keystr, mid))
+    local mid, cerr = chacha.xor(ks:sub(1, 32), ks:sub(41, 48), data)
+    if not mid then return nil, cerr or "ChaCha20 failed" end
+    local dec, derr = aes.ecb_decrypt(keystr, mid)
+    if not dec then return nil, derr or "ECB decrypt failed" end
+    return aes.pkcs7_unpad(dec)
 end
 
 --- Names kept for the harnesses, which have always called them by rendition.

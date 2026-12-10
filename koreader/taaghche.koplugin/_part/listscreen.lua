@@ -28,6 +28,7 @@ local TaaghcheMenu = require("ui/taaghchemenu")
 local UIManager = require("ui/uimanager")
 local Screen = require("device").screen
 
+local Config = require("_core.config")
 local UI = require("_core.ui")
 local logger = require("_core.log")
 
@@ -106,18 +107,20 @@ function M.show(page, ctx)
         return nil
     end
 
+    local show_cover = Config.get("show_cover") ~= false
+    local per_page = Config.get("per_page") or 10
+
     local menu
     menu = TaaghcheMenu:new{
         title = ctx.title or "طاقچه",
         subtitle = ctx.subtitle,
         item_table = state.rows,
-        -- zlibrary's own numbers: `items_per_page = 10` is only a seed, because
-        -- `_recalculateDimen` replaces it with `getCoverItemsPerPage()` whenever
-        -- covers are on.  The plugin's «کتاب در هر صفحه» setting still applies
-        -- when covers are off.
-        items_per_page = 10,
+        -- zlibrary's own numbers: when covers are on, `_recalculateDimen`
+        -- replaces `items_per_page` with `getCoverItemsPerPage()`.  When covers
+        -- are off, the user's «کتاب در هر صفحه» setting applies.
+        items_per_page = per_page,
         show_captions = true,
-        show_cover = true,
+        show_cover = show_cover,
         is_popout = false,
         is_borderless = true,
         title_bar_fm_style = true,

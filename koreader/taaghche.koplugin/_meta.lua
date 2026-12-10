@@ -9,5 +9,5 @@ and will be ignored").  `fullname` is what the list prints.
 return {
     fullname = "طاقچه",
     description = "جستجو، انتخاب و دریافت کتاب از طاقچه",
-    version = "0.2.1",
+    version = "0.2.2",
 }

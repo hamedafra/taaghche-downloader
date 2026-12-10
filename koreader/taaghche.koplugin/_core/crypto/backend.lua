@@ -64,6 +64,6 @@ else
 end
 
 M.aes = M.active.aes
-M.chacha = M.active.chacha
+M.chacha = M.active.chacha or pure_chacha
 
 return M

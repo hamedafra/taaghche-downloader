@@ -160,9 +160,6 @@ local function settingsMenu(plugin, touch_menu)
     rows[#rows + 1] = {
         text = "پاک‌سازی حافظه‌ی نهان",
         sub_item_table = clearCacheMenu(plugin),
-    }
-
-    rows[#rows + 1] = {
         separator = true,
     }
 
@@ -279,13 +276,13 @@ function M.addToMainMenu(plugin, menu_items)
     add{
         text = "ترتیب جستجو",
         keep_menu_open = false,
-        sub_item_table_func = function() return Search.sortMenu(plugin) end,
+        sub_item_table_func = function(touch_menu) return Search.sortMenu(plugin, touch_menu) end,
     }
 
     rule(add{
         text = "ترتیب دسته‌ها",
         keep_menu_open = false,
-        sub_item_table_func = function() return Browse.orderMenu(plugin) end,
+        sub_item_table_func = function(touch_menu) return Browse.orderMenu(plugin, touch_menu) end,
     })
 
     ---------------------------------------------------------- تنظیمات

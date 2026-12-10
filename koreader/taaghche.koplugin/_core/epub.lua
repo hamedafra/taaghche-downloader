@@ -75,26 +75,37 @@ function M.opfFromContainer(container)
     return container:match('full%-path%s*=%s*"([^"]+)"')
 end
 
+--- Escape XML special characters so book titles cannot corrupt XHTML or OPF.
+local function xml_escape(s)
+    return (tostring(s or "")
+        :gsub("&", "&amp;")
+        :gsub("<", "&lt;")
+        :gsub(">", "&gt;")
+        :gsub('"', "&quot;")
+        :gsub("'", "&apos;"))
+end
+
 --- Already a cover?  Taaghche's are not, but a re-run must not add a second one.
 function M.hasCover(opf)
     if type(opf) ~= "string" then return false end
-    return opf:find('properties%s*=%s*"[^"]*cover%-image') ~= nil
-        or opf:find('<meta[^>]->-name%s*=%s*"cover"') ~= nil
+    return opf:find('properties%s*=%s*["\'][^"\']*cover%-image') ~= nil
+        or opf:find('<[mM][eE][tT][aA][^>]*name%s*=%s*["\']cover["\']') ~= nil
 end
 
 --- The cover page: the image, full-bleed, nothing around it.
 function M.coverPage(title, ext)
+    local safe_title = xml_escape(title or "جلد")
     return [[<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" dir="rtl" lang="fa">
 <head>
-<title>]] .. (title or "جلد") .. [[</title>
+<title>]] .. safe_title .. [[</title>
 <style type="text/css">
 @page { margin: 0; padding: 0; }
 body { margin: 0; padding: 0; text-align: center; }
 img { max-width: 100%; max-height: 99%; }
 </style>
 </head>
-<body><img src="]] .. M.IMAGE_NAME .. [[.]] .. (ext or "jpeg") .. [[" alt="]] .. (title or "جلد") .. [["/></body>
+<body><img src="]] .. M.IMAGE_NAME .. [[.]] .. (ext or "jpeg") .. [[" alt="]] .. safe_title .. [["/></body>
 </html>
 ]]
 end
@@ -102,7 +113,7 @@ end
 --- Patch an OPF.  Pure string work, and the part worth testing on its own: the
 --- archiver around it is six lines, this is where a book is broken or not.
 --@param opf string the OPF text
---@param opf_name string its path in the archive, for resolving hrefs
+--@param opf_name string its path in the archive (kept for API compatibility; OPF hrefs are relative to the OPF directory)
 --@param media_type string "image/jpeg" | "image/png"
 --@param title string|nil
 --@return string|nil, string?  the new OPF, or nil + why
@@ -110,10 +121,11 @@ function M.patchOPF(opf, opf_name, media_type, title, ext)
     if type(opf) ~= "string" or opf == "" then return nil, "empty OPF" end
     if M.hasCover(opf) then return nil, "already has a cover" end
 
-    local prefix = opf_dir(opf_name)
-    local image_href = prefix .. M.IMAGE_NAME .. "." .. (ext or "jpeg")
-    local page_href = prefix .. M.PAGE_NAME .. ".xhtml"
-    title = title or "جلد"
+    -- In EPUB, manifest/guide hrefs are resolved relative to the OPF's own
+    -- directory, so files placed beside the OPF have no directory prefix here.
+    local image_href = M.IMAGE_NAME .. "." .. (ext or "jpeg")
+    local page_href = M.PAGE_NAME .. ".xhtml"
+    local safe_title = xml_escape(title or "جلد")
 
     -- 1. the manifest
     local manifest_close = opf:find(close_tag("manifest"))
@@ -140,19 +152,24 @@ function M.patchOPF(opf, opf_name, media_type, title, ext)
             .. opf:sub(at + #spine_open)
     end
 
-    -- 4. the guide.  `<guide/>` is an empty element in every Taaghche book, so
-    -- fill it when it is there and add one when it is not.
+    -- 4. the guide.  Fill an empty `<guide/>`, append to an existing
+    -- `<guide>…</guide>`, or add one before `</package>`.  Avoid `gsub` with
+    -- the replacement string so `%` in a book title never triggers capture errors.
     local reference = ('\n    <reference type="cover" title="%s" href="%s"/>\n  ')
-        :format(title, page_href)
-    local empty_guide = opf:match("<" .. classes("guide") .. "%s*/>")
-    if empty_guide then
-        opf = opf:gsub("<" .. classes("guide") .. "%s*/>",
-                       "<guide>" .. reference .. "</guide>", 1)
+        :format(safe_title, page_href)
+    local eg_start, eg_end = opf:find("<" .. classes("guide") .. "%s*/>")
+    if eg_start then
+        opf = opf:sub(1, eg_start - 1) .. "<guide>" .. reference .. "</guide>" .. opf:sub(eg_end + 1)
     else
-        local package_close = opf:find(close_tag("package"))
-        if package_close then
-            opf = opf:sub(1, package_close - 1)
-                .. "<guide>" .. reference .. "</guide>\n" .. opf:sub(package_close)
+        local guide_close = opf:find(close_tag("guide"))
+        if guide_close then
+            opf = opf:sub(1, guide_close - 1) .. reference .. opf:sub(guide_close)
+        else
+            local package_close = opf:find(close_tag("package"))
+            if package_close then
+                opf = opf:sub(1, package_close - 1)
+                    .. "<guide>" .. reference .. "</guide>\n" .. opf:sub(package_close)
+            end
         end
     end
 
@@ -211,6 +228,11 @@ function M.write(path, archive)
         return nil, writer.err or "cannot open the archive for writing"
     end
 
+    local function fail(msg)
+        writer:close()
+        return nil, msg
+    end
+
     for _, name in ipairs(archive.order) do
         local content = archive.files[name]
         if name == "mimetype" then
@@ -218,17 +240,17 @@ function M.write(path, archive)
             -- the first entry is not a valid epub.  `setZipCompression` is a
             -- per-entry setting on the writer, not a property of the archive.
             if not writer:setZipCompression("store") then
-                return nil, writer.err or "cannot store the mimetype"
+                return fail(writer.err or "cannot store the mimetype")
             end
             if not writer:addFileFromMemory(name, content) then
-                return nil, writer.err or "cannot write the mimetype"
+                return fail(writer.err or "cannot write the mimetype")
             end
             if not writer:setZipCompression("deflate") then
-                return nil, writer.err or "cannot deflate"
+                return fail(writer.err or "cannot deflate")
             end
         else
             if not writer:addFileFromMemory(name, content) then
-                return nil, writer.err or ("cannot write " .. name)
+                return fail(writer.err or ("cannot write " .. name))
             end
         end
     end
@@ -270,7 +292,7 @@ function M.addCover(epub_path, image, title)
 
     local prefix = opf_dir(opf_name)
     archive.files[prefix .. M.IMAGE_NAME .. "." .. media_ext] = image
-    archive.files[prefix .. M.PAGE_NAME .. ".xhtml"] = M.coverPage(title)
+    archive.files[prefix .. M.PAGE_NAME .. ".xhtml"] = M.coverPage(title, media_ext)
     -- Keep the order, with the two new files at the end.  `mimetype` stays first
     -- because it was first in the source and the order is walked as-is.
     archive.order[#archive.order + 1] = prefix .. M.IMAGE_NAME .. "." .. media_ext

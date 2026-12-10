@@ -91,10 +91,11 @@ end
 --- Cached details, or nil when missing or older than the TTL.
 --@param force boolean ignore the cache
 function M.getDetails(id, force)
+    if force then return nil end
     local path = detailsPath(id)
     local attr = lfs.attributes(path)
     if not attr or attr.mode ~= "file" then return nil end
-    if not force and M.DETAIL_TTL > 0 and (os.time() - attr.modification) > M.DETAIL_TTL then
+    if M.DETAIL_TTL > 0 and (os.time() - attr.modification) > M.DETAIL_TTL then
         return nil
     end
     local f = io.open(path, "r")
@@ -136,14 +137,16 @@ function M.clearAll(what)
     if not what or what == "cover" then dirs[#dirs + 1] = M.COVER_DIR end
     if not what or what == "details" then dirs[#dirs + 1] = M.CACHE_DIR end
     for _, dir in ipairs(dirs) do
-        for entry in lfs.dir(dir) do
-            if entry ~= "." and entry ~= ".." then
-                local p = dir .. "/" .. entry
-                local attr = lfs.attributes(p)
-                if attr and attr.mode == "file" then
-                    bytes = bytes + (attr.size or 0)
-                    os.remove(p)
-                    removed = removed + 1
+        if lfs.attributes(dir, "mode") == "directory" then
+            for entry in lfs.dir(dir) do
+                if entry ~= "." and entry ~= ".." then
+                    local p = dir .. "/" .. entry
+                    local attr = lfs.attributes(p)
+                    if attr and attr.mode == "file" then
+                        bytes = bytes + (attr.size or 0)
+                        os.remove(p)
+                        removed = removed + 1
+                    end
                 end
             end
         end

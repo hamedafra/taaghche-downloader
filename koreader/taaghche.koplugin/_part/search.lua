@@ -131,7 +131,7 @@ function M.sortMenu(plugin, touch_menu)
             checked_func = function() return state.sort == id end,
             callback = function()
                 state.sort = id
-                if touch_menu then touch_menu:closeCallback() end
+                if touch_menu and touch_menu.closeCallback then touch_menu:closeCallback() end
                 M.run(plugin, state.term, id)
             end,
         }

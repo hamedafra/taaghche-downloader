@@ -104,11 +104,39 @@ if not C then
     return M
 end
 
+local aes_ecb, aes_cbc, chacha20
+local has_aes = pcall(function()
+    aes_ecb = C.EVP_aes_128_ecb()
+    aes_cbc = C.EVP_aes_128_cbc()
+end)
+if not has_aes or aes_ecb == nil or aes_cbc == nil then
+    M.available = false
+    M.error = "EVP_aes_128_* unavailable"
+    return M
+end
+
+local has_chacha = pcall(function()
+    chacha20 = C.EVP_chacha20()
+end)
+if not has_chacha or chacha20 == nil then
+    chacha20 = nil
+end
+
 --------------------------------------------------------------- helpers
 
 local function check16(data, what)
-    if #data % 16 ~= 0 then
-        return ("%s must be a multiple of 16 bytes, got %d"):format(what, #data)
+    if type(data) ~= "string" or #data % 16 ~= 0 then
+        return ("%s must be a multiple of 16 bytes, got %s"):format(what, tostring(type(data) == "string" and #data or type(data)))
+    end
+    return nil
+end
+
+local function check_key(key, iv)
+    if type(key) ~= "string" or #key ~= 16 then
+        return ("AES-128 key must be 16 bytes, got %s"):format(tostring(type(key) == "string" and #key or type(key)))
+    end
+    if iv ~= nil and (type(iv) ~= "string" or #iv ~= 16) then
+        return ("AES-128 IV must be 16 bytes, got %s"):format(tostring(type(iv) == "string" and #iv or type(iv)))
     end
     return nil
 end
@@ -122,7 +150,7 @@ local function evp(cipher, key, iv, data, enc)
     C.EVP_CIPHER_CTX_set_padding(ctx, 0)
 
     local n = #data
-    local out = ffi.new("char[?]", n + 32)
+    local out = ffi.new("unsigned char[?]", n + 32)
     local ul, fl = ffi.new("int[1]"), ffi.new("int[1]")
     if C.EVP_CipherUpdate(ctx, out, ul, data, n) ~= 1 then
         C.EVP_CIPHER_CTX_free(ctx); return nil, "CipherUpdate"
@@ -136,72 +164,60 @@ local function evp(cipher, key, iv, data, enc)
     return ffi.string(out, o)
 end
 
-local aes_ecb, aes_cbc, chacha20
-local function ciphers()
-    if not aes_ecb then
-        aes_ecb = C.EVP_aes_128_ecb()
-        aes_cbc = C.EVP_aes_128_cbc()
-        chacha20 = C.EVP_chacha20()
-    end
-    return aes_ecb, aes_cbc, chacha20
-end
-
 --------------------------------------------------------------- the surface
 
 M.aes = {}
-M.chacha = {}
 
 function M.aes.ecb_decrypt(key, data)
-    local ecb = ciphers()
-    local bad = check16(data, "ECB input")
+    local bad = check_key(key) or check16(data, "ECB input")
     if bad then return nil, bad end
-    return evp(ecb, key, nil, data, 0)
+    return evp(aes_ecb, key, nil, data, 0)
 end
 
 function M.aes.ecb_encrypt(key, data)
-    local ecb = ciphers()
-    local bad = check16(data, "ECB input")
+    local bad = check_key(key) or check16(data, "ECB input")
     if bad then return nil, bad end
-    return evp(ecb, key, nil, data, 1)
+    return evp(aes_ecb, key, nil, data, 1)
 end
 
 function M.aes.cbc_decrypt(key, iv, data)
-    local _, cbc = ciphers()
-    local bad = check16(data, "CBC input")
+    local bad = check_key(key, iv) or check16(data, "CBC input")
     if bad then return nil, bad end
-    return evp(cbc, key, iv, data, 0)
+    return evp(aes_cbc, key, iv, data, 0)
 end
 
 function M.aes.cbc_encrypt(key, iv, data)
-    local _, cbc = ciphers()
-    local bad = check16(data, "CBC input")
+    local bad = check_key(key, iv) or check16(data, "CBC input")
     if bad then return nil, bad end
-    return evp(cbc, key, iv, data, 1)
+    return evp(aes_cbc, key, iv, data, 1)
 end
 
---- ChaCha20 keystream XOR.  IV = counter(4 LE) || 00000000 || nonce8.
-function M.chacha.xor(key, nonce, data)
-    assert(#key == 32 and #nonce == 8, "ChaCha20 needs a 32-byte key and an 8-byte nonce")
-    local _, _, cc = ciphers()
-    local iv = ffi.new("unsigned char[16]")       -- counter 0, nonce 00000000||nonce8
-    ffi.copy(iv + 8, nonce, 8)
-    local ctx = C.EVP_CIPHER_CTX_new()
-    if ctx == nil then return nil, "ctx" end
-    if C.EVP_CipherInit_ex(ctx, cc, nil, key, iv, 1) ~= 1 then
-        C.EVP_CIPHER_CTX_free(ctx); return nil, "init"
+if chacha20 ~= nil then
+    M.chacha = {}
+
+    --- ChaCha20 keystream XOR.  IV = counter(4 LE) || 00000000 || nonce8.
+    function M.chacha.xor(key, nonce, data)
+        assert(#key == 32 and #nonce == 8, "ChaCha20 needs a 32-byte key and an 8-byte nonce")
+        local iv = ffi.new("unsigned char[16]")       -- counter 0, nonce 00000000||nonce8
+        ffi.copy(iv + 8, nonce, 8)
+        local ctx = C.EVP_CIPHER_CTX_new()
+        if ctx == nil then return nil, "ctx" end
+        if C.EVP_CipherInit_ex(ctx, chacha20, nil, key, iv, 1) ~= 1 then
+            C.EVP_CIPHER_CTX_free(ctx); return nil, "init"
+        end
+        local n = #data
+        local out = ffi.new("unsigned char[?]", math.max(n, 1))
+        local ul = ffi.new("int[1]")
+        local rc = C.EVP_CipherUpdate(ctx, out, ul, data, n)
+        C.EVP_CIPHER_CTX_free(ctx)
+        if rc ~= 1 then return nil, "update" end
+        return ffi.string(out, ul[0])
     end
-    local n = #data
-    local out = ffi.new("char[?]", n)
-    local ul = ffi.new("int[1]")
-    local rc = C.EVP_CipherUpdate(ctx, out, ul, data, n)
-    C.EVP_CIPHER_CTX_free(ctx)
-    if rc ~= 1 then return nil, "update" end
-    return ffi.string(out, ul[0])
-end
 
---- Raw keystream (tests only).
-function M.chacha.keystream(key, nonce, n)
-    return M.chacha.xor(key, nonce, string.rep("\0", n))
+    --- Raw keystream (tests only).
+    function M.chacha.keystream(key, nonce, n)
+        return M.chacha.xor(key, nonce, string.rep("\0", n))
+    end
 end
 
 return M, whence
