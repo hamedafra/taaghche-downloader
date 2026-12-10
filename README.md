@@ -90,7 +90,7 @@
 <details>
 <summary><b>آیا کتاب‌های صوتی یا نمونه‌ی رایگان کار می‌کنند؟</b></summary>
 
-کتاب‌های صوتی در «کتاب‌های من» و صفحه‌ی کتاب نمایش داده می‌شوند، اما KOReader مخصوص مطالعه‌ی کتاب‌های متنی (EPUB و PDF) است. دانلود برخی نمونه‌های رایگان نیز در حال حاضر محدودیت دارد (جزئیات بیشتر در `HACKING.md`).
+کتاب‌های صوتی در «کتاب‌های من» و صفحه‌ی کتاب نمایش داده می‌شوند، اما KOReader مخصوص مطالعه‌ی کتاب‌های متنی (EPUB و PDF) است. دانلود برخی نمونه‌های رایگان نیز در حال حاضر محدودیت دارد.
 </details>
 
 <details>
@@ -98,10 +98,6 @@
 
 نسخه‌ی جدید را دانلود و unzip کنید، پوشه‌ی `taaghche.koplugin` را جایگزین پوشه‌ی قبلی در `koreader/plugins` کنید و KOReader را ریستارت کنید. تنظیمات و اطلاعات ورود شما حفظ می‌شود.
 </details>
-
-### توضیحات فنی
-
-برای آشنایی با جزئیات فنی، روند دانلود و رمزگشایی و هارنس‌های تست، فایل **[HACKING.md](HACKING.md)** را ببینید.
 
 </div>
 
@@ -139,10 +135,6 @@ It works on any device running KOReader — including **Kindle**, **Kobo**, **Po
 3. Restart **KOReader**.
 4. From KOReader's **File Browser**, open the top menu → **Search (magnifying glass icon)** → **طاقچه** (Taaghche).
 5. To view your library or download books, sign in once via **طاقچه → ورود به طاقچه** with your Taaghche phone number/email and password (stored locally on your device only).
-
-### Technical Details
-
-See **[HACKING.md](HACKING.md)** for architecture notes, decryption flow, and test harnesses.
 
 ---
 
