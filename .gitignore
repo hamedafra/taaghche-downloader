@@ -13,5 +13,8 @@ taaghche
 # a session, if one is ever dropped in the tree
 .tq_session*
 
+# a screenshot of the device, taken when one was asked for
+harnesses/kindle/*.png
+
 # this session
 .claude/

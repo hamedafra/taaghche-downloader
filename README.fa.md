@@ -121,7 +121,7 @@ AES-128-ECB + PKCS#7              شکلِ روی سیم
 |---|---|
 | `harnesses/lua/` | وکتورهای کریپتو و `test_crypto.lua` که کانینرهای واقعی را دیکود می‌کند |
 | `harnesses/lua/smoke/` | کل پلاگین بدون دستگاه: KOReader جای‌نشین، API واقعی |
-| `harnesses/kindle/` | `deploy.sh`، `probe.sh`، `verify_epub.sh` |
+| `harnesses/kindle/` | `deploy.sh`، `probe.sh`، `verify_epub.sh`، `screenshot.sh` |
 
 </div>
 

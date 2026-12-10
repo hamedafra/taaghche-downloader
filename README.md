@@ -98,7 +98,7 @@ renamed over anything. That check has caught real mismatches.
 |---|---|
 | `harnesses/lua/` | the crypto vectors and `test_crypto.lua`, which decrypts real containers |
 | `harnesses/lua/smoke/` | the whole plugin off the device: KOReader stubbed, the live API real |
-| `harnesses/kindle/` | `deploy.sh` (scp + a per-file md5 manifest), `probe.sh` (the modules under the Kindle's own luajit), `verify_epub.sh` |
+| `harnesses/kindle/` | `deploy.sh` (scp + a per-file md5 manifest), `probe.sh` (the modules under the Kindle's own luajit), `verify_epub.sh`, `screenshot.sh` (the framebuffer out of `/dev/fb0`, cropped to the panel) |
 
 ```bash
 cd harnesses/lua/smoke
