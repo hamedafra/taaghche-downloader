@@ -640,9 +640,13 @@ function BookDetailsDialog:_buildCoverComponent()
     local cover_inner
 
     if cached and util.fileExists(cached) then
-        cover_inner = ImageWidget:new{
-            file = cached, width = self.cover_max_w, height = self.cover_max_h,
-            scale_factor = 0, file_do_cache = true, alpha = false,
+        local fw, fh = Store.fitSize(cached, self.cover_max_w, self.cover_max_h)
+        cover_inner = CenterContainer:new{
+            dimen = Geom:new{ w = self.cover_max_w, h = self.cover_max_h },
+            ImageWidget:new{
+                file = cached, width = fw, height = fh,
+                scale_factor = nil, file_do_cache = true, alpha = false,
+            },
         }
     else
         cover_inner = CenterContainer:new{
@@ -738,6 +742,27 @@ end
 
 function BookDetailsDialog:showCover(path)
     local ImageViewer = require("ui/widget/imageviewer")
+    local w, h = Store.coverPixels(path)
+    -- If the cover is larger than ~1.5 Mpx, pre-scale to screen size so
+    -- ImageViewer's internal ImageWidget never overflows the 8 MiB ImageCache.
+    if w and h and (w * h > 1500000) then
+        local ok, RenderImage = pcall(require, "ui/renderimage")
+        if ok and RenderImage then
+            local sw, sh = Store.fitSize(path, Screen:getWidth(), Screen:getHeight())
+            local bb = RenderImage:renderImageFile(path, false, sw, sh)
+            if bb then
+                UIManager:show(ImageViewer:new{
+                    image = bb,
+                    image_disposable = true,
+                    modal = true,
+                    with_title_bar = false,
+                    buttons_visible = false,
+                    scale_factor = 0,
+                })
+                return
+            end
+        end
+    end
     UIManager:show(ImageViewer:new{
         file = path,
         modal = true,
@@ -750,9 +775,13 @@ end
 function BookDetailsDialog:refreshCoverImage(new_image_path)
     if not (new_image_path and util.fileExists(new_image_path)) then return end
     if self.cover_frame then
-        local new_cover = ImageWidget:new{
-            file = new_image_path, width = self.cover_max_w, height = self.cover_max_h,
-            scale_factor = 0, file_do_cache = true, alpha = false,
+        local fw, fh = Store.fitSize(new_image_path, self.cover_max_w, self.cover_max_h)
+        local new_cover = CenterContainer:new{
+            dimen = Geom:new{ w = self.cover_max_w, h = self.cover_max_h },
+            ImageWidget:new{
+                file = new_image_path, width = fw, height = fh,
+                scale_factor = nil, file_do_cache = true, alpha = false,
+            },
         }
         if self.cover_frame[1] and type(self.cover_frame[1].free) == "function" then
             self.cover_frame[1]:free()

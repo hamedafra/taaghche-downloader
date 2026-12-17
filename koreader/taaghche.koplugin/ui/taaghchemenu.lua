@@ -118,16 +118,18 @@ local function buildCoverUI(item, cover_w, cover_h)
 
     local path = item._is_cover_loaded or Store.getCachedCover(item.book_id)
     if path then
+        -- Decode & cache at exact aspect-fit thumbnail dimensions (`scale_factor = nil`)
+        -- so high-res covers never overflow KOReader's 8 MiB ImageCache.
+        local fw, fh = Store.fitSize(path, cover_w, cover_h)
         item.state = CenterContainer:new{
             dimen = Geom:new{ w = cover_w, h = cover_h },
             ImageWidget:new{
                 file = path,
-                width = cover_w,
-                height = cover_h,
-                scale_factor = 0,
+                width = fw,
+                height = fh,
+                scale_factor = nil,
                 file_do_cache = true,
                 alpha = false,
-                use_legacy_image_scaling = true,
             },
         }
         return path
@@ -136,19 +138,16 @@ local function buildCoverUI(item, cover_w, cover_h)
     local border = Size.border.thin
     local in_w, in_h = cover_w - 2 * border, cover_h - 2 * border
     local letter = coverLetter(item)
+    local glyph_pt = math.max(16, math.min(36, math.floor(in_w * 0.28)))
     item.state = FrameContainer:new{
         width = cover_w, height = cover_h,
         bordersize = border, margin = 0, padding = 0,
         CenterContainer:new{
             dimen = Geom:new{ w = in_w, h = in_h },
-            TextBoxWidget:new{
+            TextWidget:new{
                 text = letter or "؟",
-                -- Sized from the width as well: a tall, narrow slot must still fit a wide glyph.
-                face = Font:getFace("cfont",
-                    letter and math.floor(math.min(in_w * 0.6, in_h * 0.45))
-                          or math.floor(in_h * 0.2)),
+                face = Font:getFace("cfont", glyph_pt),
                 bold = letter ~= nil,
-                width = in_w, alignment = "center",
             },
         },
     }
